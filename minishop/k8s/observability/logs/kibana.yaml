@@ -1,0 +1,46 @@
+# Kibana: the web UI to search and graph what is in Elasticsearch. Managed by the ECK operator.
+#
+# ECK creates from this:
+#   Deployment  minishop-kb
+#   Service     minishop-kb-http    https://minishop-kb-http.logging:5601 (NodePort 30561)
+#
+# Direct access: https://docker.konka.tech:5601 (kind maps host port 5601 -> NodePort 30561, see
+# ../../kind/cluster.yaml). https because the "elastic" user is a full admin and the port is open to
+# the internet: the password must not travel in clear text. ECK makes a self-signed certificate, so
+# the browser warns once ("not secure" / "advanced -> proceed"); the connection is still encrypted.
+# elasticsearchRef: ECK connects Kibana to our Elasticsearch (address, user, CA certificate): no config by hand.
+# Log in with user "elastic" and the password from ../obs.sh password.
+apiVersion: kibana.k8s.elastic.co/v1
+kind: Kibana
+metadata:
+  name: minishop
+  namespace: logging
+spec:
+  version: 9.6.0
+  count: 1
+  elasticsearchRef:
+    name: minishop
+  config:
+    server.publicBaseUrl: https://docker.konka.tech:5601   # links Kibana generates point here
+  http:
+    service:
+      spec:
+        type: NodePort
+        ports:
+          - name: https
+            port: 5601
+            targetPort: 5601
+            nodePort: 30561
+            protocol: TCP
+    tls:
+      selfSignedCertificate:
+        subjectAltNames:            # names the certificate is valid for
+          - dns: docker.konka.tech
+          - dns: localhost
+  podTemplate:
+    spec:
+      containers:
+        - name: kibana
+          resources:
+            requests: { cpu: 100m, memory: 1Gi }
+            limits: { memory: 1Gi }

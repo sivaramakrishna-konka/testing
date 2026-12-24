@@ -1,0 +1,126 @@
+# Logstash: receives the log lines from Fluent Bit, cleans them up, writes them to Elasticsearch.
+# Managed by the ECK operator.
+#
+#   Fluent Bit --HTTP :8080--> Logstash [ input -> filter -> output ] --HTTPS--> Elasticsearch
+#
+# ECK creates from this:
+#   StatefulSet minishop-ls          1 pod: minishop-ls-0
+#   Service     minishop-ls-http     port 8080: Fluent Bit sends here (from spec.services below)
+#   Service     minishop-ls-api      port 9600: Logstash's own monitoring API
+#   PVC         logstash-data        1.5Gi (ECK default): Logstash's data folder
+#
+# Where the logs go: the data stream logs-minishop-kind. ECK's Logstash user may only write to
+# Elastic's standard names (logs-*, metrics-*, traces-*, logstash-*); anything else gets HTTP 403.
+# logs-<dataset>-<namespace> is Elastic's standard naming for logs, so we follow it.
+#
+# elasticsearchRefs: ECK creates a Logstash user in Elasticsearch and gives the pod these env vars
+# (prefix = clusterName in capitals), used in the output below:
+#   MINISHOP_ES_HOSTS, MINISHOP_ES_USER, MINISHOP_ES_PASSWORD, MINISHOP_ES_SSL_CERTIFICATE_AUTHORITY
+apiVersion: logstash.k8s.elastic.co/v1alpha1
+kind: Logstash
+metadata:
+  name: minishop
+  namespace: logging
+spec:
+  version: 9.6.0
+  count: 1
+  elasticsearchRefs:
+    - name: minishop            # the Elasticsearch in elasticsearch.yaml
+      clusterName: minishop     # -> MINISHOP_ES_* env vars
+  services:
+    - name: http
+      service:
+        spec:
+          type: ClusterIP
+          ports:
+            - name: http
+              port: 8080
+              targetPort: 8080
+              protocol: TCP
+  pipelines:
+    - pipeline.id: main
+      pipeline.workers: 1       # one worker thread is plenty for a lab (saves CPU)
+      pipeline.ordered: false   # we don't need strict ordering (avoids a startup warning)
+      config.string: |
+        # ---------- 1. INPUT: Fluent Bit POSTs batches of log records as a JSON array ----------
+        # The json codec turns each element of the array into one event.
+        # ecs_compatibility disabled on the codec: the records keep their own field names
+        # (otherwise Logstash logs a warning for EVERY batch)
+        input {
+          http {
+            port => 8080
+            codec => json { ecs_compatibility => "disabled" }
+          }
+        }
+
+        # ---------- 2. FILTER: make every service's log look the same ----------
+        # A record from Fluent Bit looks like:
+        #   { "@timestamp": "...", "stream": "stdout", "log": "<the line the app printed>",
+        #     "kubernetes": { "namespace_name": "minishop", "pod_name": "...", "container_name": "cart-service", ... } }
+        filter {
+          # Go, Node and Python print JSON lines. Parse them into the field "app"
+          # (Elasticsearch stores "app" as type flattened: any keys, no type conflicts between services).
+          if [log] =~ /^\s*\{/ {
+            json {
+              source => "log"
+              target => "app"
+              skip_on_invalid_json => true
+            }
+          }
+
+          # The same idea has different names per language. Copy them into ONE set of fields:
+          #   message   Go/Node/Python "msg", Java ECS "message", or the raw line when it isn't JSON
+          #   level     "level", or Java ECS "log.level"
+          #   trace_id  "trace_id" (OTel), to jump from a trace in Jaeger to its logs
+          if [app][msg] {
+            mutate { copy => { "[app][msg]" => "message" } }
+          } else if [app][message] {
+            mutate { copy => { "[app][message]" => "message" } }
+          } else {
+            mutate { copy => { "log" => "message" } }
+          }
+          if [app][level] {
+            mutate { copy => { "[app][level]" => "level" } }
+          } else if [app][log.level] {
+            mutate { copy => { "[app][log.level]" => "level" } }
+          }
+          if [app][trace_id] {
+            mutate { copy => { "[app][trace_id]" => "trace_id" } }
+          }
+
+          mutate {
+            # service = the container name (cart-service, order-service, ...): same for every language
+            add_field => { "service" => "%{[kubernetes][container_name]}" }
+            # INFO / info / Info -> info, so one filter finds them all
+            lowercase => [ "level" ]
+            # fields added by the http input or the container runtime that we don't need
+            remove_field => [ "http", "url", "user_agent", "host", "event", "_p", "time" ]
+          }
+        }
+
+        # ---------- 3. OUTPUT: data stream logs-minishop-kind ----------
+        # A data stream = one name to write to; Elasticsearch keeps the actual indices behind it
+        # (.ds-logs-minishop-kind-2026.12.19-000001, ...). Our template (index-template.json, loaded
+        # by obs.sh) sets 0 replicas and the field types for it.
+        output {
+          elasticsearch {
+            hosts => [ "${MINISHOP_ES_HOSTS}" ]
+            user => "${MINISHOP_ES_USER}"
+            password => "${MINISHOP_ES_PASSWORD}"
+            ssl_certificate_authorities => "${MINISHOP_ES_SSL_CERTIFICATE_AUTHORITY}"
+            data_stream => true
+            data_stream_type => "logs"
+            data_stream_dataset => "minishop"
+            data_stream_namespace => "kind"
+          }
+        }
+  podTemplate:
+    spec:
+      containers:
+        - name: logstash
+          env:
+            - name: LS_JAVA_OPTS
+              value: "-Xms512m -Xmx512m"
+          resources:
+            requests: { cpu: 200m, memory: 1Gi }
+            limits: { memory: 1Gi }

@@ -1,0 +1,18 @@
+{{/* One ConfigMap "<key>-config" per component that has a "config:" map in values.yaml. */}}
+{{- range $group := list .Values.services .Values.datastores }}
+{{- range $key, $c := $group }}
+{{- if and (ne $c.enabled false) $c.config }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $key }}-config
+  labels:
+    {{- include "minishop.labels" (dict "name" ($c.name | default $key) "root" $) | nindent 4 }}
+data:
+  {{- range $k, $v := $c.config }}
+  {{ $k }}: {{ $v | quote }}
+  {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

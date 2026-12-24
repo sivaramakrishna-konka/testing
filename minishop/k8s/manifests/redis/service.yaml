@@ -1,0 +1,13 @@
+# Service "redis": stable DNS name + IP in front of the pods.
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: minishop
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: redis
+  ports:
+    - name: redis
+      port: 6379

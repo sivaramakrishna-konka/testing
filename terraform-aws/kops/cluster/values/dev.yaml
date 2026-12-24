@@ -1,0 +1,30 @@
+# Static values for the dev cluster.
+# Network values (VPC ID, subnet IDs/AZs/CIDRs) and your public IP are NOT here:
+# kops.sh reads them from `terraform output` + AWS at render time (.build/dev/network.yaml).
+
+clusterName: dev.k8s.local          # .k8s.local + dns None -> no Route53 needed
+region: ap-south-1
+awsProfile: polukonda
+stateStore: s3://kops-state-650694420361-ap-south-1
+
+kubernetesVersion: 1.37.3
+image: 099720109477/ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-amd64-server-20261120
+
+# public  -> control plane + nodes + API LB all in WEB subnets (public IPs, no NAT needed)
+# private -> control plane + nodes in APP subnets, API LB / public LBs in WEB subnets
+#            (needs nat_gateway_mode = "single" or "per_az" in Terraform first)
+topology: public
+
+# Extra CIDRs allowed to reach the API (your current IP is always added automatically)
+apiAccessExtra: []
+
+controlPlane:
+  machineType: t3.medium
+  zones: [ap-south-1a]              # 1 = dev; prod uses 3 (one per AZ, etcd quorum)
+  rootVolumeSize: 40
+
+nodes:
+  machineType: t3.medium
+  minSize: 2
+  maxSize: 2
+  rootVolumeSize: 30

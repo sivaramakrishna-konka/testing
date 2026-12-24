@@ -1,0 +1,12 @@
+# Service "payment-service": stable DNS name + IP in front of the pods.
+apiVersion: v1
+kind: Service
+metadata:
+  name: payment-service
+spec:
+  selector:
+    app.kubernetes.io/name: payment-service
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

@@ -1,0 +1,12 @@
+# Service "product-service": stable DNS name + IP in front of the pods.
+apiVersion: v1
+kind: Service
+metadata:
+  name: product-service
+spec:
+  selector:
+    app.kubernetes.io/name: product-service
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http

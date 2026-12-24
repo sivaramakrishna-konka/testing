@@ -1,0 +1,8 @@
+fastapi==0.168.1
+uvicorn==0.57.0
+pydantic==2.14.4
+pycountry==26.2.16
+pika==1.5.1
+# OpenTelemetry tracing (versions move together: distro 0.Nb = instrumentation, exporter 1.N = SDK)
+opentelemetry-distro==0.67b2
+opentelemetry-exporter-otlp-proto-http==1.46.2

@@ -1,0 +1,13 @@
+# Service "frontend": stable DNS name + IP in front of the pods.
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  namespace: minishop
+spec:
+  selector:
+    app.kubernetes.io/name: frontend
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

@@ -1,0 +1,11 @@
+# Non-secret settings for postgres. Loaded as environment variables (envFrom in statefulset.yaml).
+# Kubernetes DNS resolves Service names (mysql, cart-service, ...) inside the cluster.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-config
+  namespace: minishop
+data:
+  POSTGRES_DB: orders
+  POSTGRES_USER: minishop
+  PGDATA: /var/lib/postgresql/data/pgdata   # a sub-folder: the volume root may contain lost+found

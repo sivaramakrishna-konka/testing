@@ -1,0 +1,117 @@
+{{/* One Deployment (+ Service if it has a port) per entry under "services:" in values.yaml. */}}
+{{- range $key, $s := .Values.services }}
+{{- if ne $s.enabled false }}
+{{- $labels := dict "name" $s.name "root" $ }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $s.name }}
+  labels:
+    {{- include "minishop.labels" $labels | nindent 4 }}
+spec:
+  replicas: {{ $s.replicas | default 1 }}
+  {{- with $s.strategy }}
+  strategy:
+    type: {{ . }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "minishop.selector" $labels | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "minishop.labels" $labels | nindent 8 }}
+      annotations:
+        checksum/config: {{ include "minishop.checksum" (dict "c" $s "root" $) }}
+    spec:
+      {{- with $s.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $s.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $s.waitFor }}
+      # Kubernetes has no depends_on: wait until each host:port accepts connections.
+      initContainers:
+        - name: wait-for-deps
+          image: {{ $.Values.waitImage }}
+          command:
+            - sh
+            - -c
+            - |
+              {{- range . }}
+              {{- $hp := splitList ":" . }}
+              until nc -z -w 2 {{ index $hp 0 }} {{ index $hp 1 }}; do echo waiting for {{ index $hp 0 }}; sleep 3; done
+              {{- end }}
+      {{- end }}
+      containers:
+        - name: {{ $s.name }}
+          image: "{{ $.Values.image.prefix }}{{ $s.image }}:{{ $s.tag | default $.Values.image.tag }}"
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          {{- with $s.command }}
+          command:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- if or $s.config $s.secrets }}
+          envFrom:
+            {{- if $s.config }}
+            - configMapRef: { name: {{ $key }}-config }
+            {{- end }}
+            {{- if $s.secrets }}
+            - secretRef: { name: {{ $key }}-secrets }
+            {{- end }}
+          {{- end }}
+          {{- if $s.port }}
+          ports:
+            - name: http
+              containerPort: {{ $s.port }}
+              {{- with $s.hostPort }}
+              hostPort: {{ . }}
+              {{- end }}
+          {{- end }}
+          {{- if $s.java }}
+          # Spring Boot: up to 3 minutes to start before liveness checks begin
+          startupProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 5
+            failureThreshold: 36
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 15
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: http }
+            periodSeconds: 10
+          {{- else if $s.health }}
+          livenessProbe:
+            httpGet: { path: {{ $s.health.path }}, port: http }
+            {{- with $s.health.initialDelaySeconds }}
+            initialDelaySeconds: {{ . }}
+            {{- end }}
+            periodSeconds: 15
+          readinessProbe:
+            httpGet: { path: {{ $s.health.path }}, port: http }
+            periodSeconds: 10
+          {{- end }}
+          resources:
+            {{- toYaml $s.resources | nindent 12 }}
+{{- if $s.port }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $s.name }}
+  labels:
+    {{- include "minishop.labels" $labels | nindent 4 }}
+spec:
+  selector:
+    {{- include "minishop.selector" $labels | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $s.servicePort | default $s.port }}
+      targetPort: http
+{{- end }}
+{{- end }}
+{{- end }}

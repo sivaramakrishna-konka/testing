@@ -1,0 +1,12 @@
+# Service "mongo": stable DNS name + IP in front of the pods.
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongo
+spec:
+  clusterIP: None            # headless: DNS "mongo" points straight at the pod
+  selector:
+    app.kubernetes.io/name: mongo
+  ports:
+    - name: mongo
+      port: 27017

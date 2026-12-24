@@ -1,0 +1,24 @@
+# Strategic-merge patch for Deployment "frontend" (only the fields to add or change).
+# kind maps the control-plane node's port 80 to port 8080 on the dev server:
+#   browser -> server:8080 -> control-plane node:80 (hostPort) -> frontend pod:8080
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+spec:
+  strategy:
+    type: Recreate               # hostPort 80: one pod per node, so stop the old pod first
+  template:
+    spec:
+      nodeSelector:
+        ingress-ready: "true"    # the control-plane node: the only one with the port mapping
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: frontend         # containers are matched by name
+          ports:
+            - name: http
+              containerPort: 8080
+              hostPort: 80

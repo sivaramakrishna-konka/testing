@@ -1,0 +1,10 @@
+# Non-secret settings for product. Loaded as environment variables (envFrom in deployment.yaml).
+# Kubernetes DNS resolves Service names (mysql, cart-service, ...) inside the cluster.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: product-config
+  namespace: minishop
+data:
+  MONGO_URL: mongodb://mongo:27017
+  MONGO_DB: minishop

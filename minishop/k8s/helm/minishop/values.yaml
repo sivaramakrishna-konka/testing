@@ -1,0 +1,231 @@
+# MiniShop chart defaults: platform-neutral. Override per cluster with -f, e.g.
+#   helm upgrade --install minishop ./minishop -n minishop --create-namespace \
+#     -f values-kind.yaml -f values-secrets.yaml
+# Later -f files win; maps are merged key by key, so an override only lists what changes.
+
+image:
+  prefix: minishop-          # image = <prefix><service image>:<tag>, e.g. minishop-cart-service:latest
+  tag: latest                # one place to change the tag of every MiniShop image
+  pullPolicy: IfNotPresent   # kind: images are loaded into the nodes, never pulled
+
+waitImage: busybox:1.37      # init containers that wait for a database (nc -z host port)
+
+# Passwords: EMPTY here on purpose. Set them in values-secrets.yaml (never committed).
+# Each one is written once; components below refer to it by name ("mysql", "jwt", ...).
+passwords:
+  mysqlRoot: ""
+  mysql: ""
+  postgres: ""
+  rabbitmq: ""
+  jwt: ""
+
+#------------------------------------------------------------------------------#
+# services: one Deployment each (+ a Service when "port" is set)
+#   name        Kubernetes name (Service DNS name)       image   image name after the prefix
+#   port        container port; servicePort = Service port if different
+#   java        true = Spring Boot actuator probes        health  {path, initialDelaySeconds}
+#   waitFor     ["host:port"] to wait for before starting
+#   config      ConfigMap "<key>-config" -> env vars
+#   secrets     ENV_VAR: password name from "passwords" -> Secret "<key>-secrets"
+#   enabled     false = skip this component
+#------------------------------------------------------------------------------#
+services:
+  frontend:
+    name: frontend
+    image: frontend
+    port: 8080
+    servicePort: 80
+    health: { path: /healthz }
+    resources:
+      requests: { cpu: 20m, memory: 32Mi }
+      limits: { memory: 128Mi }
+
+  gateway:
+    name: gateway
+    image: gateway
+    port: 8080
+    java: true
+    config:
+      USER_SERVICE_URL: http://user-service:8081
+      PRODUCT_SERVICE_URL: http://product-service:3000
+      CART_SERVICE_URL: http://cart-service:8083
+      ORDER_SERVICE_URL: http://order-service:8082
+      PAYMENT_SERVICE_URL: http://payment-service:8000
+    secrets:
+      JWT_SECRET: jwt                  # verifies tokens (user-service signs them with the same key)
+    resources:
+      requests: { cpu: 100m, memory: 384Mi }
+      limits: { memory: 768Mi }        # JVM heap = 75% of this (JAVA_OPTS in the image)
+
+  user:
+    name: user-service
+    image: user-service
+    port: 8081
+    java: true
+    waitFor: ["mysql:3306"]
+    config:
+      DB_URL: jdbc:mysql://mysql:3306/users
+      DB_USER: minishop
+    secrets:
+      DB_PASSWORD: mysql
+      JWT_SECRET: jwt
+    resources:
+      requests: { cpu: 100m, memory: 384Mi }
+      limits: { memory: 768Mi }
+
+  product:
+    name: product-service
+    image: product-service
+    port: 3000
+    health: { path: /health, initialDelaySeconds: 10 }
+    waitFor: ["mongo:27017"]
+    config:
+      MONGO_URL: mongodb://mongo:27017
+      MONGO_DB: minishop
+    resources:
+      requests: { cpu: 50m, memory: 96Mi }
+      limits: { memory: 256Mi }
+
+  cart:
+    name: cart-service
+    image: cart-service
+    port: 8083
+    health: { path: /health }
+    waitFor: ["redis:6379"]
+    config:
+      REDIS_ADDR: redis:6379
+    resources:
+      requests: { cpu: 20m, memory: 16Mi }
+      limits: { memory: 64Mi }
+
+  order:
+    name: order-service
+    image: order-service
+    port: 8082
+    java: true
+    waitFor: ["postgres:5432", "rabbitmq:5672"]
+    config:
+      DB_URL: jdbc:postgresql://postgres:5432/orders
+      DB_USER: minishop
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: minishop
+      CART_SERVICE_URL: http://cart-service:8083
+      PRODUCT_SERVICE_URL: http://product-service:3000
+      PAYMENT_SERVICE_URL: http://payment-service:8000
+    secrets:
+      DB_PASSWORD: postgres
+      RABBITMQ_PASSWORD: rabbitmq
+    resources:
+      requests: { cpu: 100m, memory: 384Mi }
+      limits: { memory: 768Mi }
+
+  payment:
+    name: payment-service
+    image: payment-service
+    port: 8000
+    health: { path: /health, initialDelaySeconds: 5 }
+    resources:
+      requests: { cpu: 50m, memory: 96Mi }
+      limits: { memory: 256Mi }
+
+  notification:                        # reads a queue: no port, no Service
+    name: notification-worker
+    image: payment-service             # same image as payment, different command
+    command: ["opentelemetry-instrument", "python", "worker.py"]   # OTel wrapper (see payment-service/Dockerfile)
+    config:
+      OTEL_SERVICE_NAME: notification-worker   # same image as payment-service, so override its name
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: minishop
+    secrets:
+      RABBITMQ_PASSWORD: rabbitmq
+    resources:
+      requests: { cpu: 20m, memory: 48Mi }
+      limits: { memory: 128Mi }
+
+#------------------------------------------------------------------------------#
+# datastores: one StatefulSet + headless Service + PersistentVolumeClaim each
+#------------------------------------------------------------------------------#
+datastores:
+  mongo:
+    image: mongo:8.0
+    ports: [{ name: mongo, port: 27017 }]
+    mountPath: /data/db
+    storage: 1Gi
+    readinessProbe:
+      exec: { command: ["mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"] }
+      initialDelaySeconds: 10
+      periodSeconds: 10
+      timeoutSeconds: 5
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { memory: 1Gi }
+
+  mysql:
+    image: mysql:8.4
+    ports: [{ name: mysql, port: 3306 }]
+    mountPath: /var/lib/mysql
+    storage: 1Gi
+    config:
+      MYSQL_DATABASE: users
+      MYSQL_USER: minishop
+    secrets:
+      MYSQL_ROOT_PASSWORD: mysqlRoot
+      MYSQL_PASSWORD: mysql
+    readinessProbe:
+      exec: { command: ["sh", "-c", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$MYSQL_ROOT_PASSWORD\" --silent"] }
+      initialDelaySeconds: 15
+      periodSeconds: 10
+      timeoutSeconds: 5
+    resources:
+      requests: { cpu: 100m, memory: 384Mi }
+      limits: { memory: 1Gi }
+
+  postgres:
+    image: postgres:17-alpine
+    ports: [{ name: postgres, port: 5432 }]
+    mountPath: /var/lib/postgresql/data
+    storage: 1Gi
+    config:
+      POSTGRES_DB: orders
+      POSTGRES_USER: minishop
+      PGDATA: /var/lib/postgresql/data/pgdata   # a sub-folder: the volume root may contain lost+found
+    secrets:
+      POSTGRES_PASSWORD: postgres
+    readinessProbe:
+      exec: { command: ["pg_isready", "-U", "minishop", "-d", "orders"] }
+      initialDelaySeconds: 5
+      periodSeconds: 10
+    resources:
+      requests: { cpu: 50m, memory: 128Mi }
+      limits: { memory: 512Mi }
+
+  redis:
+    image: redis:8-alpine
+    args: ["redis-server", "--appendonly", "yes"]   # every change written to disk
+    ports: [{ name: redis, port: 6379 }]
+    mountPath: /data
+    storage: 512Mi
+    readinessProbe:
+      exec: { command: ["redis-cli", "ping"] }
+      periodSeconds: 10
+    resources:
+      requests: { cpu: 50m, memory: 64Mi }
+      limits: { memory: 256Mi }
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    ports: [{ name: amqp, port: 5672 }, { name: management, port: 15672 }]
+    mountPath: /var/lib/rabbitmq
+    storage: 512Mi
+    config:
+      RABBITMQ_DEFAULT_USER: minishop
+    secrets:
+      RABBITMQ_DEFAULT_PASS: rabbitmq
+    readinessProbe:
+      exec: { command: ["rabbitmq-diagnostics", "-q", "ping"] }
+      initialDelaySeconds: 20
+      periodSeconds: 15
+      timeoutSeconds: 10
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { memory: 768Mi }

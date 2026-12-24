@@ -1,0 +1,13 @@
+# Service "cart-service": stable DNS name + IP in front of the pods.
+apiVersion: v1
+kind: Service
+metadata:
+  name: cart-service
+  namespace: minishop
+spec:
+  selector:
+    app.kubernetes.io/name: cart-service
+  ports:
+    - name: http
+      port: 8083
+      targetPort: http

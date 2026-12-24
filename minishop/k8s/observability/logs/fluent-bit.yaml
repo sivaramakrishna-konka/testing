@@ -1,0 +1,81 @@
+# Fluent Bit values (helm chart fluent/fluent-bit). Release "fluent-bit", namespace "logging".
+#
+# A DaemonSet: one Fluent Bit pod on EVERY node. Each one reads the log files of the containers on
+# its node and sends them on:
+#
+#   /var/log/containers/*.log --> [INPUT tail] --> [FILTER kubernetes] --> [OUTPUT http] --> Logstash :8080
+#
+# Where those files come from: an app prints to stdout; the container runtime (containerd) writes
+# every line to /var/log/containers/<pod>_<namespace>_<container>-<id>.log on the node.
+
+# Run on the control-plane node too (kind puts the frontend there)
+tolerations:
+  - key: node-role.kubernetes.io/control-plane
+    operator: Exists
+    effect: NoSchedule
+
+resources:
+  requests: { cpu: 20m, memory: 32Mi }
+  limits: { memory: 128Mi }
+
+config:
+  # [SERVICE]: the chart default + scheduler.cap. A failed send is retried with growing waits;
+  # the default cap is 2000 s (33 min!). 60 s means logs arrive within a minute after Logstash is back.
+  service: |
+    [SERVICE]
+        Daemon Off
+        Flush {{ .Values.flush }}
+        Log_Level {{ .Values.logLevel }}
+        Parsers_File /fluent-bit/etc/parsers.conf
+        Parsers_File /fluent-bit/etc/conf/custom_parsers.conf
+        HTTP_Server On
+        HTTP_Listen 0.0.0.0
+        HTTP_Port {{ .Values.metricsPort }}
+        Health_Check On
+        scheduler.base 2
+        scheduler.cap 60
+
+  inputs: |
+    [INPUT]
+        # read every container's log file, like "tail -f"
+        Name              tail
+        Path              /var/log/containers/*.log
+        # don't read our own log (would send Fluent Bit's messages about sending messages)
+        Exclude_Path      /var/log/containers/fluent-bit-*.log
+        # containerd's line format: "<time> stdout F <the app's line>"; cri parser splits it
+        multiline.parser  cri
+        # remembers how far each file was read, so a restart doesn't send everything again
+        DB                /var/log/fluent-bit-kube.db
+        Tag               kube.*
+        Mem_Buf_Limit     5MB
+        Skip_Long_Lines   On
+
+  filters: |
+    [FILTER]
+        # adds namespace, pod, container, node, image (asks the Kubernetes API, using the file name)
+        Name                kubernetes
+        Match               kube.*
+        # leave the app's JSON as a string in "log": parsing it is Logstash's job in our design
+        Merge_Log           Off
+        Keep_Log            On
+        # pod labels/annotations off: names like app.kubernetes.io/name clash in Elasticsearch
+        # (the "dots" problem) and we don't need them
+        Labels              Off
+        Annotations         Off
+        # a pod can opt out with the annotation fluentbit.io/exclude: "true"
+        K8S-Logging.Exclude On
+
+  outputs: |
+    [OUTPUT]
+        # POST the records as a JSON array to Logstash's http input (Service made by ECK)
+        Name              http
+        Match             kube.*
+        Host              minishop-ls-http.logging.svc
+        Port              8080
+        URI               /
+        Format            json
+        # the time of each line becomes "@timestamp" (ISO 8601): the field Kibana sorts by
+        Json_Date_Key     @timestamp
+        Json_Date_Format  iso8601
+        # Logstash down (e.g. still starting)? keep retrying, don't drop the logs
+        Retry_Limit       False

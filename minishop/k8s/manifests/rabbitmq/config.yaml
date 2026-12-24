@@ -1,0 +1,9 @@
+# Non-secret settings for rabbitmq. Loaded as environment variables (envFrom in statefulset.yaml).
+# Kubernetes DNS resolves Service names (mysql, cart-service, ...) inside the cluster.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rabbitmq-config
+  namespace: minishop
+data:
+  RABBITMQ_DEFAULT_USER: minishop

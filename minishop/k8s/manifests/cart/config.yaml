@@ -1,0 +1,9 @@
+# Non-secret settings for cart. Loaded as environment variables (envFrom in deployment.yaml).
+# Kubernetes DNS resolves Service names (mysql, cart-service, ...) inside the cluster.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cart-config
+  namespace: minishop
+data:
+  REDIS_ADDR: redis:6379

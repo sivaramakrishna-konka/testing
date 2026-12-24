@@ -1,0 +1,6 @@
+# frontend: kustomize builds this folder into the objects below plus generated ConfigMap/Secret.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - deployment.yaml
+  - service.yaml

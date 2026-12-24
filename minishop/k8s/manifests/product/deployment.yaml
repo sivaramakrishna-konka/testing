@@ -1,0 +1,39 @@
+# product-service (Node.js): catalogue, categories, search. Data: MongoDB.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: product-service
+  namespace: minishop
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: product-service
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: product-service
+    spec:
+      initContainers:
+        - name: wait-for-mongo
+          image: busybox:1.37
+          command: ["sh", "-c", "until nc -z -w 2 mongo 27017; do echo waiting for mongo; sleep 3; done"]
+      containers:
+        - name: product-service
+          image: minishop-product-service:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef: { name: product-config }     # config.yaml
+          ports:
+            - name: http
+              containerPort: 3000
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { memory: 256Mi }

@@ -1,0 +1,93 @@
+# kube-prometheus-stack values for the kind lab (chart version pinned in ../obs.sh).
+# Installed as release "kps" in namespace "monitoring":
+#
+#   kps-operator           Prometheus Operator: turns ServiceMonitor / PrometheusRule objects into config
+#   kps-prometheus         Prometheus: scrapes /metrics every 30s, stores the samples, evaluates alert rules
+#   kps-alertmanager       Alertmanager: receives firing alerts, groups them, sends notifications
+#   kps-grafana            Grafana: dashboards (Prometheus already added as a data source)
+#   kps-kube-state-metrics metrics about Kubernetes OBJECTS (pods restarting, deployments not ready, ...)
+#   kps-prometheus-node-exporter  DaemonSet, metrics about the MACHINE (CPU, memory, disk, network)
+#
+# Only the settings we change are here; everything else is the chart default
+# (see all of them: helm show values oci://ghcr.io/prometheus-community/charts/kube-prometheus-stack).
+
+# Short names: kps-prometheus, kps-alertmanager, ... instead of kps-kube-prometheus-stack-prometheus
+fullnameOverride: kps
+
+#------------------------------------------------------------------------------#
+# kind: these control-plane parts listen on 127.0.0.1 inside the node container, so Prometheus
+# can't reach them. Left on, they show as DOWN targets and fire alerts all day. Turned off, with
+# their alert rules. (On kops/EKS they are reachable or managed by the cloud: decide there.)
+kubeControllerManager: { enabled: false }
+kubeScheduler: { enabled: false }
+kubeEtcd: { enabled: false }
+kubeProxy: { enabled: false }
+
+defaultRules:
+  rules:
+    etcd: false
+    kubeControllerManager: false
+    kubeSchedulerAlerting: false
+    kubeSchedulerRecording: false
+    kubeProxy: false
+    windows: false
+
+#------------------------------------------------------------------------------#
+prometheus:
+  prometheusSpec:
+    # By default Prometheus only reads ServiceMonitors/PodMonitors/rules labelled with THIS release.
+    # false = read them from every namespace, whatever their labels. Needed on day 2, when the
+    # minishop chart adds ServiceMonitors for the apps.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
+    scrapeConfigSelectorNilUsesHelmValues: false
+
+    # No volume (emptyDir): data is lost when the pod restarts. Fine here: the server itself is
+    # deleted every night. Short retention keeps memory and disk small.
+    retention: 2d
+    retentionSize: 2GB
+
+    resources:
+      requests: { cpu: 200m, memory: 512Mi }
+      limits: { memory: 1536Mi }
+
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests: { cpu: 10m, memory: 32Mi }
+      limits: { memory: 128Mi }
+
+prometheusOperator:
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 256Mi }
+
+kube-state-metrics:
+  resources:
+    requests: { cpu: 20m, memory: 64Mi }
+    limits: { memory: 256Mi }
+
+# On kind all 3 nodes are containers on the SAME EC2 machine, so the three node-exporters
+# report (almost) the same CPU / memory / disk: the EC2 host's.
+prometheus-node-exporter:
+  resources:
+    requests: { cpu: 20m, memory: 32Mi }
+    limits: { memory: 96Mi }
+
+#------------------------------------------------------------------------------#
+grafana:
+  # User "admin". No password here: the chart generates a random one into Secret kps-grafana.
+  # Show it with: ./obs.sh password
+  adminUser: admin
+  defaultDashboardsTimezone: browser      # dashboards show your laptop's time zone, not UTC
+  persistence: { enabled: false }         # dashboards we build are kept as files (later), not in a volume
+  # Direct access: http://docker.konka.tech:3000 (kind maps host port 3000 -> NodePort 30300,
+  # see ../../kind/cluster.yaml). Plain http: fine for the lab, the password is random.
+  service:
+    type: NodePort
+    nodePort: 30300
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 384Mi }

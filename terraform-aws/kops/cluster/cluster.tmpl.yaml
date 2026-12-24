@@ -1,0 +1,151 @@
+{{- /*
+  kops cluster spec template. Rendered by kops.sh with:
+    kops toolbox template --template cluster.tmpl.yaml \
+      --values values/<env>.yaml --values .build/<env>/network.yaml
+  Go template + sprig functions. Inside `range`, use $.x for top-level values.
+*/ -}}
+{{- $nodeTier := "app" }}
+{{- if eq .topology "public" }}{{ $nodeTier = "web" }}{{ end -}}
+apiVersion: kops.k8s.io/v1alpha2
+kind: Cluster
+metadata:
+  name: {{ .clusterName }}
+spec:
+  channel: stable
+  cloudProvider: aws
+  kubernetesVersion: {{ .kubernetesVersion }}
+
+  # ---- Network: existing VPC/subnets from Terraform (kops only tags them) ----
+  networkID: {{ .network.vpcId }}
+  networkCIDR: {{ .network.vpcCidr }}
+  nonMasqueradeCIDR: 100.64.0.0/10
+  topology:
+    dns:
+      type: None
+  subnets:
+{{- if eq .topology "public" }}
+  {{- range .network.web }}
+  - name: web-{{ .zone }}
+    id: {{ .id }}
+    cidr: {{ .cidr }}
+    zone: {{ .zone }}
+    type: Public
+  {{- end }}
+{{- else }}
+  {{- range .network.app }}
+  - name: app-{{ .zone }}
+    id: {{ .id }}
+    cidr: {{ .cidr }}
+    zone: {{ .zone }}
+    type: Private
+  {{- end }}
+  {{- range .network.web }}
+  - name: web-{{ .zone }}
+    id: {{ .id }}
+    cidr: {{ .cidr }}
+    zone: {{ .zone }}
+    type: Utility
+  {{- end }}
+{{- end }}
+  networking:
+    cilium:
+      enableNodePort: true
+  kubeProxy:
+    enabled: false          # Cilium replaces kube-proxy
+
+  # ---- API access ----
+  api:
+    loadBalancer:
+      class: Network
+      type: Public
+  kubernetesApiAccess:
+  - {{ .myIp }}
+{{- range .apiAccessExtra }}
+  - {{ . }}
+{{- end }}
+  sshAccess: []             # no SSH; use SSM Session Manager
+  authorization:
+    rbac: {}
+  kubelet:
+    anonymousAuth: false
+
+  # ---- IAM ----
+  iam:
+    allowContainerRegistry: true
+    legacy: false
+  externalPolicies:
+    control-plane:
+    - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+    node:
+    - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+
+  # ---- etcd: one member per control-plane zone ----
+  etcdClusters:
+{{- range $cluster := list "main" "events" }}
+  - name: {{ $cluster }}
+    cpuRequest: {{ if eq $cluster "main" }}200m{{ else }}100m{{ end }}
+    memoryRequest: 100Mi
+    manager:
+      backupRetentionDays: 90
+    etcdMembers:
+  {{- range $.controlPlane.zones }}
+    - name: {{ trunc -1 . }}
+      instanceGroup: control-plane-{{ . }}
+      encryptedVolume: true
+  {{- end }}
+{{- end }}
+
+{{- range .controlPlane.zones }}
+---
+apiVersion: kops.k8s.io/v1alpha2
+kind: InstanceGroup
+metadata:
+  name: control-plane-{{ . }}
+  labels:
+    kops.k8s.io/cluster: {{ $.clusterName }}
+spec:
+  role: Master
+  image: {{ $.image }}
+  machineType: {{ $.controlPlane.machineType }}
+  minSize: 1
+  maxSize: 1
+  subnets:
+  - {{ $nodeTier }}-{{ . }}
+  rootVolume:
+    size: {{ $.controlPlane.rootVolumeSize }}
+    type: gp3
+    encryption: true
+  instanceMetadata:
+    httpTokens: required
+    httpPutResponseHopLimit: 1
+  nodeLabels:
+    kops.k8s.io/instancegroup: control-plane-{{ . }}
+{{- end }}
+---
+apiVersion: kops.k8s.io/v1alpha2
+kind: InstanceGroup
+metadata:
+  name: nodes-general
+  labels:
+    kops.k8s.io/cluster: {{ .clusterName }}
+spec:
+  role: Node
+  image: {{ .image }}
+  machineType: {{ .nodes.machineType }}
+  minSize: {{ .nodes.minSize }}
+  maxSize: {{ .nodes.maxSize }}
+  subnets:                  # one ASG spread across all AZs
+{{- $subnets := .network.web }}
+{{- if ne .topology "public" }}{{ $subnets = .network.app }}{{ end }}
+{{- range $subnets }}
+  - {{ $nodeTier }}-{{ .zone }}
+{{- end }}
+  rootVolume:
+    size: {{ .nodes.rootVolumeSize }}
+    type: gp3
+    encryption: true
+  instanceMetadata:
+    httpTokens: required
+    httpPutResponseHopLimit: 1
+  nodeLabels:
+    kops.k8s.io/instancegroup: nodes-general

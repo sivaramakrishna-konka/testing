@@ -1,0 +1,201 @@
+# MiniShop: the whole app with one command.
+#
+#   frontend (React + nginx) --> gateway (Java) --> user-service    (Java)   --> MySQL
+#                                               --> product-service (Node)   --> MongoDB
+#                                               --> cart-service    (Go)     --> Redis
+#                                               --> order-service   (Java)   --> Postgres, RabbitMQ
+#                                               --> payment-service (Python)
+#   RabbitMQ --> notification-worker (Python)
+#
+#   docker compose up -d --build        build images and start everything
+#   docker compose ps                   what is running, and is it healthy?
+#   docker compose logs -f gateway      follow one service's log
+#   docker compose down                 stop and remove containers (data in volumes is kept)
+#   docker compose down -v              ...and delete all data too
+#
+# Passwords and the JWT secret come from the .env file next to this one (see .env.example).
+# Only the frontend is published on the host. Everything else is reachable only inside the
+# "minishop" Docker network, by service name.
+
+name: minishop
+
+x-java: &java
+  restart: unless-stopped
+  mem_limit: 768m            # the JVM uses 75% of this for its heap (JAVA_OPTS in the Dockerfile)
+
+services:
+  # ---------- edge ----------
+  frontend:
+    build: ./frontend
+    ports:
+      - "${WEB_PORT:-80}:8080"
+    depends_on:
+      gateway:
+        condition: service_healthy
+    restart: unless-stopped
+
+  gateway:
+    <<: *java
+    build: ./gateway
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      USER_SERVICE_URL: http://user-service:8081
+      PRODUCT_SERVICE_URL: http://product-service:3000
+      CART_SERVICE_URL: http://cart-service:8083
+      ORDER_SERVICE_URL: http://order-service:8082
+      PAYMENT_SERVICE_URL: http://payment-service:8000
+    depends_on:
+      user-service: { condition: service_healthy }
+      product-service: { condition: service_healthy }
+      cart-service: { condition: service_healthy }
+      order-service: { condition: service_healthy }
+      payment-service: { condition: service_healthy }
+
+  # ---------- backend services ----------
+  user-service:
+    <<: *java
+    build: ./user-service
+    environment:
+      DB_URL: jdbc:mysql://mysql:3306/users
+      DB_USER: minishop
+      DB_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
+      JWT_SECRET: ${JWT_SECRET}
+    depends_on:
+      mysql: { condition: service_healthy }
+
+  product-service:
+    build: ./product-service
+    environment:
+      MONGO_URL: mongodb://mongo:27017
+      MONGO_DB: minishop
+    depends_on:
+      mongo: { condition: service_healthy }
+    mem_limit: 256m
+    restart: unless-stopped
+
+  cart-service:
+    build: ./cart-service
+    environment:
+      REDIS_ADDR: redis:6379
+    depends_on:
+      redis: { condition: service_healthy }
+    mem_limit: 128m
+    restart: unless-stopped
+
+  order-service:
+    <<: *java
+    build: ./order-service
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/orders
+      DB_USER: minishop
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: minishop
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD in .env}
+      CART_SERVICE_URL: http://cart-service:8083
+      PRODUCT_SERVICE_URL: http://product-service:3000
+      PAYMENT_SERVICE_URL: http://payment-service:8000
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+
+  payment-service:
+    build: ./payment-service
+    mem_limit: 256m
+    restart: unless-stopped
+
+  notification-worker:
+    build: ./payment-service          # same code and image as payment-service...
+    command: ["opentelemetry-instrument", "python", "worker.py"]  # ...started differently (OTel wrapper, see Dockerfile)
+    environment:
+      OTEL_SERVICE_NAME: notification-worker   # the image says payment-service
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: minishop
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+    healthcheck:
+      disable: true                   # no HTTP port; the image's healthcheck doesn't apply
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+    mem_limit: 128m
+    restart: unless-stopped
+
+  # ---------- data layer ----------
+  mongo:
+    image: mongo:8.0
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env}
+      MYSQL_DATABASE: users
+      MYSQL_USER: minishop
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: orders
+      POSTGRES_USER: minishop
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U minishop -d orders"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--appendonly", "yes"]   # write every change to disk: carts survive restarts
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    hostname: rabbitmq                 # RabbitMQ stores data per hostname: keep it fixed
+    environment:
+      RABBITMQ_DEFAULT_USER: minishop
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+volumes:
+  mongo-data:
+  mysql-data:
+  postgres-data:
+  redis-data:
+  rabbitmq-data:

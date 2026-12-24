@@ -1,0 +1,26 @@
+# MiniShop base: every component, platform-neutral. Build it: kubectl kustomize base
+# Deploy through an overlay (overlays/kind), which adds the platform-specific parts.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: minishop            # set on every object below: the files themselves don't say it
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: minishop
+    includeSelectors: false    # metadata only: selectors are immutable, changing them breaks updates
+resources:
+  - namespace.yaml
+  # data stores
+  - mongo
+  - mysql
+  - postgres
+  - redis
+  - rabbitmq
+  # services
+  - user
+  - product
+  - cart
+  - order
+  - payment
+  - notification
+  - gateway
+  - frontend

@@ -1,0 +1,47 @@
+# user-service (Java, Spring Boot): sign up, log in, issues JWT. Data: MySQL.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: user-service
+  namespace: minishop
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: user-service
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: user-service
+    spec:
+      # Kubernetes has no depends_on: this init container waits until MySQL accepts connections,
+      # so the app doesn't crash-loop while the database is still starting.
+      initContainers:
+        - name: wait-for-mysql
+          image: busybox:1.37
+          command: ["sh", "-c", "until nc -z -w 2 mysql 3306; do echo waiting for mysql; sleep 3; done"]
+      containers:
+        - name: user-service
+          image: minishop-user-service:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef: { name: user-config }     # config.yaml
+            - secretRef: { name: user-secrets }       # secrets.yaml
+          ports:
+            - name: http
+              containerPort: 8081
+          # Spring Boot exposes /actuator/health/liveness and /readiness when it runs on Kubernetes.
+          # startupProbe gives the JVM up to 3 minutes to start before liveness checks begin.
+          startupProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 5
+            failureThreshold: 36
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 15
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: http }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 384Mi }
+            limits: { memory: 768Mi }      # the JVM heap is 75% of this (JAVA_OPTS in the image)

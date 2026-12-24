@@ -1,0 +1,11 @@
+# Non-secret settings for notification. Loaded as environment variables (envFrom in deployment.yaml).
+# Kubernetes DNS resolves Service names (mysql, cart-service, ...) inside the cluster.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: notification-config
+  namespace: minishop
+data:
+  OTEL_SERVICE_NAME: notification-worker   # same image as payment-service, so override its name
+  RABBITMQ_HOST: rabbitmq
+  RABBITMQ_USER: minishop

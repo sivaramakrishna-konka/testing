@@ -1,0 +1,10 @@
+# Non-secret settings for user. Loaded as environment variables (envFrom in deployment.yaml).
+# Kubernetes DNS resolves Service names (mysql, cart-service, ...) inside the cluster.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: user-config
+  namespace: minishop
+data:
+  DB_URL: jdbc:mysql://mysql:3306/users
+  DB_USER: minishop

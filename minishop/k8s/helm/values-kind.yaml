@@ -1,0 +1,13 @@
+# kind cluster overrides: only what differs from minishop/values.yaml.
+# kind maps the control-plane node's port 80 to port 8080 on the dev server (../kind/cluster.yaml):
+#   browser -> server:8080 -> control-plane node:80 (hostPort) -> frontend pod:8080
+services:
+  frontend:
+    hostPort: 80
+    strategy: Recreate             # hostPort 80: one pod per node, so stop the old pod first
+    nodeSelector:
+      ingress-ready: "true"        # the control-plane node: the only one with the port mapping
+    tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule

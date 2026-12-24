@@ -1,0 +1,29 @@
+# notification-worker (Python): consumes "order.placed" from RabbitMQ, logs the confirmation email.
+# Same image as payment-service, different command. No Service: nothing calls it, it only reads a queue.
+# It reconnects to RabbitMQ by itself, so no init container is needed.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notification-worker
+  namespace: minishop
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: notification-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: notification-worker
+    spec:
+      containers:
+        - name: notification-worker
+          image: minishop-payment-service:latest
+          imagePullPolicy: IfNotPresent
+          command: ["opentelemetry-instrument", "python", "worker.py"]   # OTel wrapper (see payment-service/Dockerfile)
+          envFrom:
+            - configMapRef: { name: notification-config }     # config.yaml
+            - secretRef: { name: notification-secrets }       # secrets.yaml
+          resources:
+            requests: { cpu: 20m, memory: 48Mi }
+            limits: { memory: 128Mi }

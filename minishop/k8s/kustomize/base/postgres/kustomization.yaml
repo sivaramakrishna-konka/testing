@@ -1,0 +1,12 @@
+# postgres: kustomize builds this folder into the objects below plus generated ConfigMap/Secret.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - statefulset.yaml
+  - service.yaml
+configMapGenerator:
+  - name: postgres-config
+    envs: [config.env]
+secretGenerator:
+  - name: postgres-secrets
+    envs: [secrets.env]

@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paper Trading Demo</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a trading terminal people would actually use
+   IDEA a broker's trading screen, plus the machine room behind it
+   PICTURE the live price chart, large, beside the order ticket
+   COLOUR white, ink #0b0b10, signal green for up and the header band, red for down
+   TYPE Space Grotesk 500 for titles and big figures + Inter for everything else
+   LAYOUT laptop: watchlist | chart | ticket, book+trades under the chart; phone: chart, ticket, book, then the rest */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b0f0d);--ink:light-dark(#0b0b10,#e9eeea);--muted:light-dark(#5a6066,#9aa49e);--line:light-dark(#e5e8ea,#222a25);--panel:light-dark(#ffffff,#111613);--mist:light-dark(#eafaf2,#0e2118);--up:light-dark(#00a862,#2fd08a);--down:light-dark(#d63045,#ff6b7c);--warn:light-dark(#a35f00,#f0a63a);--soft:light-dark(#f4f6f7,#161c19)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:"Space Grotesk",Inter,sans-serif;font-weight:500;letter-spacing:-.02em;line-height:1.05;margin:0}
+h1{font-size:clamp(28px,4vw,40px)}
+h2{font-size:22px}
+.band{padding-block:clamp(20px,3vw,40px);padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1320px;margin:0 auto}
+.top{background:var(--mist);margin-top:calc(-1*env(safe-area-inset-top,0px));padding-top:calc(env(safe-area-inset-top,0px) + clamp(20px,3vw,36px))}
+.top-in{display:flex;flex-wrap:wrap;gap:20px 40px;align-items:flex-end;justify-content:space-between}
+.sub{margin:8px 0 0;color:var(--muted);max-width:60ch}
+.figs{display:grid;grid-template-columns:repeat(3,auto);gap:4px 32px}
+.figs span{color:var(--muted);font-size:13px}
+.figs b{display:block;font:500 clamp(20px,2.4vw,28px)/1.1 "Space Grotesk",sans-serif;white-space:nowrap;font-variant-numeric:tabular-nums}
+.up{color:var(--up)}.down{color:var(--down)}.warn{color:var(--warn)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+.term{display:grid;gap:14px;grid-template-columns:200px minmax(0,1fr) 300px;grid-template-areas:"watch chart ticket" "watch lower pos"}
+.watch{grid-area:watch;display:flex;flex-direction:column;gap:6px}
+.chartbox{grid-area:chart}.ticket{grid-area:ticket}.lower{grid-area:lower;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}.pos{grid-area:pos}
+.sym{display:grid;grid-template-columns:1fr auto;gap:0 8px;text-align:left;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;padding:9px 11px;cursor:pointer;font:inherit}
+.sym:hover{border-color:var(--muted)}
+.sym[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 3px 0 0 var(--up)}
+.sym b{font-weight:600}.sym small{color:var(--muted);font-size:13px}
+.sym .px{text-align:right;font-variant-numeric:tabular-nums}
+.chead{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px}
+.chead .big{font-size:clamp(28px,3.6vw,40px);font-variant-numeric:tabular-nums}
+.chead .name{color:var(--muted)}
+.note{font-size:13px;padding:6px 10px;border-radius:6px;background:color-mix(in srgb,var(--warn) 14%,transparent);color:var(--warn);margin-top:8px}
+.fig{position:relative;min-height:320px;margin-top:8px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:12px Inter,sans-serif;fill:var(--muted)}
+.seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-bottom:10px}
+.seg button{border:0;background:transparent;color:var(--ink);padding:9px;font:600 14px Inter,sans-serif;cursor:pointer;min-height:40px}
+.seg button[aria-pressed=true].b{background:var(--up);color:#fff}
+.seg button[aria-pressed=true].s{background:var(--down);color:#fff}
+.seg button[aria-pressed=true].t{background:var(--ink);color:var(--bg)}
+label{display:block;font-size:13px;color:var(--muted);margin:8px 0 4px}
+input{width:100%;font:16px Inter,sans-serif;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.est{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin:10px 0}
+.go{width:100%;border:0;border-radius:8px;padding:12px;font:600 15px Inter,sans-serif;color:#fff;background:var(--up);cursor:pointer;min-height:44px}
+.go.s{background:var(--down)}
+.go:focus-visible,.sym:focus-visible,.seg button:focus-visible,.sw:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.msg{font-size:13px;margin-top:10px;min-height:2.6em}
+.ph{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px}
+.ph h2{font-size:17px}.ph small{color:var(--muted);font-size:12px}
+.rows{font-size:13px;font-variant-numeric:tabular-nums}
+.row{display:grid;grid-template-columns:1fr 1fr;position:relative;padding:2px 6px}
+.row span:last-child{text-align:right}
+.row i{position:absolute;inset:0 0 0 auto;opacity:.14}
+.ask i{background:var(--down)}.bid i{background:var(--up)}
+.ask span:first-child{color:var(--down)}.bid span:first-child{color:var(--up)}
+.mid{text-align:center;padding:5px;font-weight:600;border-block:1px solid var(--line);margin:3px 0}
+.stale{opacity:.45}
+.tape .row{grid-template-columns:auto 1fr auto auto;gap:10px}
+.tape .mine{background:var(--soft);border-radius:4px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+th{text-align:left;color:var(--muted);font-weight:500;border-bottom:1px solid var(--line);padding:5px 4px}
+td{padding:6px 4px;border-bottom:1px solid var(--line)}
+td:not(:first-child),th:not(:first-child){text-align:right}
+.empty{color:var(--muted);font-size:13px;padding:8px 0}
+.behind{background:var(--soft)}
+.lead{color:var(--muted);margin:8px 0 18px;max-width:72ch}
+.flow{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch}
+.st{flex:1 1 130px;border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:10px 12px;position:relative;transition:border-color .2s,background .2s}
+.st b{display:block;font-size:14px}.st small{color:var(--muted);font-size:12px;display:block}
+.st.on{border-color:var(--up);background:color-mix(in srgb,var(--up) 12%,var(--panel))}
+.st.fail{border-color:var(--down);background:color-mix(in srgb,var(--down) 12%,var(--panel))}
+.st em{position:absolute;top:8px;right:10px;font-style:normal;font-size:12px;color:var(--muted)}
+.stores{display:grid;grid-template-columns:repeat(auto-fit,minmax(14em,1fr));gap:10px;margin-top:14px}
+.store{border:1px dashed var(--line);border-radius:10px;padding:10px 12px;font-size:13px;background:var(--panel)}
+.store b{display:block;font-size:14px}
+.store.down{border-color:var(--down);color:var(--down)}
+.ops-in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:14px}
+.swrow{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.swrow:last-child{border-bottom:0}
+.swrow small{grid-column:2;color:var(--muted);font-size:13px}
+.sw{appearance:none;width:44px;height:26px;border-radius:13px;background:var(--line);position:relative;cursor:pointer;border:0;margin:0;padding:0}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .15s}
+.sw:checked{background:var(--down)}.sw:checked::after{left:21px}
+.mgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(12em,1fr));gap:10px}
+.m{border:1px solid var(--line);border-radius:8px;padding:10px}
+.m span{color:var(--muted);font-size:13px}
+.m b{display:block;font:500 24px/1.1 "Space Grotesk",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.m svg{width:100%;height:34px;display:block;margin-top:6px}
+.foot{color:var(--muted);font-size:13px}
+@media(max-width:1099px){.term{grid-template-columns:minmax(0,1fr) 300px;grid-template-areas:"watch watch" "chart ticket" "lower pos"}.watch{flex-direction:row;overflow-x:auto;padding-bottom:4px}.sym{flex:0 0 150px}}
+@media(max-width:760px){.term{grid-template-columns:minmax(0,1fr);grid-template-areas:"chart" "watch" "ticket" "lower" "pos"}.lower{grid-template-columns:minmax(0,1fr)}.ops-in{grid-template-columns:minmax(0,1fr)}.figs{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 16px}.fig{min-height:240px}}
+@media(prefers-reduced-motion:reduce){.st,.sw::after{transition:none}}
+</style>
+</head>
+<body>
+
+<header class="band top">
+  <div class="wrap top-in">
+    <div>
+      <h1>Paper trading terminal</h1>
+      <p class="sub">How the polyglot app could look: fake money, a simulated market, and the services working behind it.</p>
+    </div>
+    <div class="figs">
+      <div><span>Portfolio value</span><b id="fVal">₹0</b></div>
+      <div><span>Unrealised P&amp;L</span><b id="fPnl">₹0</b></div>
+      <div><span>Cash</span><b id="fCash">₹0</b></div>
+    </div>
+  </div>
+</header>
+
+<main class="band">
+  <div class="wrap term">
+    <nav class="watch" id="watch" aria-label="Watchlist"></nav>
+
+    <section class="chartbox panel" aria-label="Price chart">
+      <div class="chead"><span class="big" id="cPx">0</span><span id="cChg"></span><span class="name" id="cName"></span></div>
+      <div class="note" id="feedNote" hidden>Price feed delayed: Kafka consumers are lagging, so prices update in jumps.</div>
+      <div class="fig" id="chart"></div>
+    </section>
+
+    <section class="ticket panel" aria-label="Order ticket">
+      <form id="orderForm">
+        <div class="seg" role="group" aria-label="Side">
+          <button type="button" class="b" id="sideBuy" aria-pressed="true">Buy</button>
+          <button type="button" class="s" id="sideSell" aria-pressed="false">Sell</button>
+        </div>
+        <div class="seg" role="group" aria-label="Order type">
+          <button type="button" class="t" id="typeMkt" aria-pressed="true">Market</button>
+          <button type="button" class="t" id="typeLmt" aria-pressed="false">Limit</button>
+        </div>
+        <label for="qty">Quantity (shares)</label>
+        <input id="qty" type="number" min="1" step="1" value="10" inputmode="numeric">
+        <div id="limitWrap" hidden>
+          <label for="limit">Limit price (₹)</label>
+          <input id="limit" type="number" min="0.01" step="0.05">
+        </div>
+        <div class="est"><span>Estimated cost</span><b id="est">₹0</b></div>
+        <button class="go" id="goBtn" type="submit">Buy NOVA</button>
+        <div class="msg" id="msg" role="status"></div>
+      </form>
+    </section>
+
+    <div class="lower">
+      <section class="panel" aria-label="Order book">
+        <div class="ph"><h2>Order book</h2><small id="bookSrc">from Redis</small></div>
+        <div class="rows" id="book"></div>
+      </section>
+      <section class="panel tape" aria-label="Recent trades">
+        <div class="ph"><h2>Recent trades</h2><small>from Kafka</small></div>
+        <div class="rows" id="tape"></div>
+      </section>
+    </div>
+
+    <section class="pos panel" aria-label="Positions">
+      <div class="ph"><h2>Positions</h2><small>saved in the database</small></div>
+      <div class="scroll" id="positions"></div>
+      <div class="ph" style="margin-top:14px"><h2>Open orders</h2></div>
+      <div class="scroll" id="openOrders"></div>
+    </section>
+  </div>
+</main>
+
+<section class="band behind" aria-label="Behind the scenes">
+  <div class="wrap">
+    <h2>What happens when you press Buy</h2>
+    <p class="lead">Each box would be its own service. Place an order above and watch it travel through them. This split is only an illustration for our discussion, not a decision.</p>
+    <div class="flow" id="flow"></div>
+    <div class="stores" id="stores"></div>
+  </div>
+</section>
+
+<section class="band" aria-label="Chaos and monitoring">
+  <div class="wrap ops-in">
+    <div class="panel">
+      <h2>Break something</h2>
+      <p class="lead" style="margin-bottom:6px">Chaos engineering on a small scale: switch a failure on and look at the terminal.</p>
+      <div class="swrow"><input class="sw" type="checkbox" id="chMatch"><label for="chMatch" style="margin:0;color:var(--ink);font-size:15px">Matching engine down</label><small>Orders stay pending; nothing fills.</small></div>
+      <div class="swrow"><input class="sw" type="checkbox" id="chKafka"><label for="chKafka" style="margin:0;color:var(--ink);font-size:15px">Kafka consumers lagging</label><small>Prices and the trade tape update in jumps.</small></div>
+      <div class="swrow"><input class="sw" type="checkbox" id="chRedis"><label for="chRedis" style="margin:0;color:var(--ink);font-size:15px">Redis unavailable</label><small>The order book freezes on its last snapshot; latency rises.</small></div>
+    </div>
+    <div class="panel">
+      <h2>What monitoring would show</h2>
+      <p class="lead" style="margin-bottom:10px">The numbers an observability stack would graph. Turn on a failure and watch them move.</p>
+      <div class="mgrid" id="metrics"></div>
+    </div>
+  </div>
+</section>
+
+<footer class="band"><div class="wrap foot">Sample data. Company names and prices are invented and simulated in your browser; nothing is sent anywhere.</div></footer>
+
+<script>
+{
+const SYMS = [
+  { s: "NOVA", n: "Nova Robotics", p: 1824.4 },
+  { s: "ORBT", n: "Orbit Logistics", p: 642.1 },
+  { s: "KELP", n: "Kelp Foods", p: 318.75 },
+  { s: "VOLT", n: "Volt Energy", p: 2410.0 },
+  { s: "MRCX", n: "Marcix Health", p: 987.3 }
+];
+let seed = 42;
+const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+const $ = id => document.getElementById(id);
+const inr = (v, d = 2) => "₹" + v.toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d });
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+const hist = {}, shown = {};
+SYMS.forEach(x => {
+  const a = [x.p];
+  for (let i = 0; i < 159; i++) a.unshift(a[0] / (1 + (rnd() - 0.5) * 0.006));
+  hist[x.s] = a; shown[x.s] = a.slice();
+});
+const last = s => hist[s][hist[s].length - 1];
+const sLast = s => shown[s][shown[s].length - 1];
+const open0 = s => shown[s][0];
+
+const st = {
+  sel: "NOVA", side: "buy", type: "market", cash: 500000,
+  pos: { ORBT: { qty: 40, avg: 618.2 }, KELP: { qty: 120, avg: 331.4 } },
+  open: [], tape: [], chaos: { match: false, kafka: false, redis: false },
+  book: null, tick: 0, busy: false,
+  m: { tps: [], lat: [], lag: [], err: [] }
+};
+
+// ---------- market ----------
+function step() {
+  st.tick++;
+  SYMS.forEach(x => {
+    const h = hist[x.s];
+    h.push(last(x.s) * (1 + (rnd() - 0.497) * 0.004));
+    if (h.length > 160) h.shift();
+  });
+  const lagging = st.chaos.kafka && st.tick % 6 !== 0;
+  if (!lagging) SYMS.forEach(x => { shown[x.s] = hist[x.s].slice(); });
+  if (!lagging && rnd() < 0.8) {
+    const x = SYMS[Math.floor(rnd() * SYMS.length)];
+    st.tape.unshift({ t: new Date(), s: x.s, side: rnd() < 0.5 ? "buy" : "sell", q: 1 + Math.floor(rnd() * 60), p: sLast(x.s) });
+    st.tape.length = Math.min(st.tape.length, 14);
+  }
+  if (!st.chaos.redis || !st.book) st.book = makeBook(sLast(st.sel));
+  if (!st.chaos.match) {
+    st.open.slice().forEach(o => {
+      const px = last(o.s);
+      const cross = o.type === "limit" ? (o.side === "buy" ? px <= o.limit : px >= o.limit) : true;
+      if (cross) fill(o, o.type === "limit" ? o.limit : px, true);
+    });
+  }
+  metrics();
+  render();
+}
+
+function makeBook(mid) {
+  const tickSz = mid > 1000 ? 0.5 : 0.05, asks = [], bids = [];
+  for (let i = 1; i <= 7; i++) {
+    asks.push({ p: mid + i * tickSz * (1 + rnd()), q: Math.round(20 + rnd() * 400) });
+    bids.push({ p: mid - i * tickSz * (1 + rnd()), q: Math.round(20 + rnd() * 400) });
+  }
+  return { s: st.sel, mid, asks: asks.sort((a, b) => b.p - a.p), bids: bids.sort((a, b) => b.p - a.p) };
+}
+
+// ---------- orders ----------
+function fill(o, price, fromOpen) {
+  const cost = o.q * price;
+  if (o.side === "buy") {
+    const p = st.pos[o.s] || { qty: 0, avg: 0 };
+    p.avg = (p.avg * p.qty + cost) / (p.qty + o.q); p.qty += o.q; st.pos[o.s] = p; st.cash -= cost;
+  } else {
+    const p = st.pos[o.s]; p.qty -= o.q; st.cash += cost; if (p.qty === 0) delete st.pos[o.s];
+  }
+  st.open = st.open.filter(x => x !== o);
+  st.tape.unshift({ t: new Date(), s: o.s, side: o.side, q: o.q, p: price, mine: true });
+  st.tape.length = Math.min(st.tape.length, 14);
+  if (fromOpen) say(`${o.side === "buy" ? "Bought" : "Sold"} ${o.q} ${o.s} at ${inr(price)} (pending order filled).`, "up");
+}
+
+const STATIONS = [
+  { k: "web", b: "React app", d: "your browser" },
+  { k: "gw", b: "API gateway", d: "checks your login token" },
+  { k: "order", b: "Order service", d: "validates and saves the order" },
+  { k: "risk", b: "Risk & fraud check", d: "enough cash? unusual pattern?" },
+  { k: "match", b: "Matching engine", d: "pairs buyers with sellers" },
+  { k: "kafka", b: "Kafka: trade event", d: "streamed to everyone who cares" },
+  { k: "port", b: "Portfolio service", d: "updates positions and cash" },
+  { k: "notify", b: "Notifications", d: "RabbitMQ job: email / push" }
+];
+const STORES = [
+  { k: "redis", b: "Redis", d: "live order book, sessions, rate limits" },
+  { k: "pg", b: "Postgres", d: "trade history, audit trail" },
+  { k: "mysql", b: "MySQL", d: "users, accounts, balances" },
+  { k: "mq", b: "RabbitMQ + Kafka", d: "jobs and event streams" }
+];
+
+function submit(e) {
+  e.preventDefault();
+  if (st.busy) return;
+  const q = Math.floor(Number($("qty").value));
+  if (!(q > 0)) return say("Enter a quantity of at least 1 share.", "down");
+  const limit = Number($("limit").value);
+  if (st.type === "limit" && !(limit > 0)) return say("Enter a limit price.", "down");
+  const o = { id: Date.now(), s: st.sel, side: st.side, type: st.type, q, limit };
+  const px = st.type === "limit" ? limit : last(st.sel);
+  let reject = "";
+  if (o.side === "buy" && q * px > st.cash) reject = `Rejected by the risk check: ${inr(q * px)} is more than your cash.`;
+  if (o.side === "sell" && (!st.pos[o.s] || st.pos[o.s].qty < q)) reject = `Rejected by the risk check: you hold ${st.pos[o.s]?.qty || 0} ${o.s}.`;
+  run(o, reject);
+}
+
+function run(o, reject) {
+  st.busy = true; say("Sending order…", "");
+  const stopAt = reject ? "risk" : st.chaos.match ? "match" : null;
+  const els = STATIONS.map(x => $("st-" + x.k));
+  els.forEach(el => el.classList.remove("on", "fail"));
+  let i = 0;
+  const next = () => {
+    const k = STATIONS[i].k, el = els[i];
+    if (k === stopAt) {
+      el.classList.add("fail"); st.busy = false;
+      if (reject) return say(reject, "down");
+      st.open.unshift(o); render();
+      return say("Matching engine unavailable: order saved as pending. It fills once the engine is back.", "warn");
+    }
+    el.classList.add("on");
+    if (k === "match") {
+      const px = last(o.s);
+      const marketable = o.type === "market" || (o.side === "buy" ? o.limit >= px : o.limit <= px);
+      if (!marketable) {
+        st.open.unshift(o); st.busy = false; render();
+        return say(`Limit order placed: ${o.side} ${o.q} ${o.s} at ${inr(o.limit)}. Waiting for the price.`, "");
+      }
+      fill(o, o.type === "market" ? px : o.limit, false);
+      say(`${o.side === "buy" ? "Bought" : "Sold"} ${o.q} ${o.s} at ${inr(o.type === "market" ? px : o.limit)}.`, "up");
+      render();
+    }
+    i++;
+    if (i < STATIONS.length) setTimeout(next, reduce ? 0 : 320); else st.busy = false;
+  };
+  next();
+}
+
+function say(t, cls) { const m = $("msg"); m.textContent = t; m.className = "msg " + (cls || ""); }
+
+// ---------- metrics ----------
+function push(a, v) { a.push(v); if (a.length > 40) a.shift(); }
+function metrics() {
+  const c = st.chaos;
+  push(st.m.tps, c.match ? 0 : Math.round(38 + rnd() * 22));
+  push(st.m.lat, c.match ? 3000 : Math.round(45 + rnd() * 25 + (c.redis ? 180 + rnd() * 60 : 0) + (c.kafka ? 30 : 0)));
+  push(st.m.lag, c.kafka ? Math.round(3500 + rnd() * 1500) : Math.round(rnd() * 25));
+  push(st.m.err, c.match ? +(11 + rnd() * 3).toFixed(1) : +(rnd() * 0.3).toFixed(2));
+}
+const MET = [
+  { k: "tps", n: "Trades per second", f: v => v, bad: v => v === 0 },
+  { k: "lat", n: "Order latency p95", f: v => v >= 3000 ? "timeout" : v + " ms", bad: v => v > 150 },
+  { k: "lag", n: "Kafka consumer lag", f: v => v.toLocaleString("en-IN") + " msgs", bad: v => v > 500 },
+  { k: "err", n: "Error rate", f: v => v + " %", bad: v => v > 1 }
+];
+
+// ---------- render ----------
+function render() {
+  const s = st.sel, px = sLast(s), chg = (px / open0(s) - 1) * 100;
+  $("watch").innerHTML = SYMS.map(x => {
+    const c = (sLast(x.s) / open0(x.s) - 1) * 100;
+    return `<button class="sym" data-s="${x.s}" aria-pressed="${x.s === s}"><b>${x.s}</b><span class="px">${sLast(x.s).toFixed(2)}</span><small>${x.n}</small><small class="px ${c >= 0 ? "up" : "down"}">${c >= 0 ? "+" : ""}${c.toFixed(2)}%</small></button>`;
+  }).join("");
+  $("cPx").textContent = inr(px);
+  $("cChg").textContent = `${chg >= 0 ? "▲ +" : "▼ "}${chg.toFixed(2)}%`;
+  $("cChg").className = chg >= 0 ? "up" : "down";
+  $("cName").textContent = `${SYMS.find(x => x.s === s).n} · last ${shown[s].length * 0.8 | 0} s`;
+  $("feedNote").hidden = !st.chaos.kafka;
+  draw();
+
+  const b = st.book, max = Math.max(...b.asks.concat(b.bids).map(r => r.q));
+  const row = (r, cls) => `<div class="row ${cls}"><i style="width:${(r.q / max * 100).toFixed(0)}%"></i><span>${r.p.toFixed(2)}</span><span>${r.q}</span></div>`;
+  $("book").innerHTML = `<div class="${st.chaos.redis ? "stale" : ""}">${b.asks.map(r => row(r, "ask")).join("")}<div class="mid">${b.mid.toFixed(2)} ${b.s}</div>${b.bids.map(r => row(r, "bid")).join("")}</div>`;
+  $("bookSrc").textContent = st.chaos.redis ? "Redis down: last snapshot" : "from Redis";
+  $("bookSrc").className = st.chaos.redis ? "warn" : "";
+
+  $("tape").innerHTML = st.tape.length ? st.tape.map(t => `<div class="row ${t.mine ? "mine" : ""}"><span>${t.t.toTimeString().slice(0, 8)}</span><span class="${t.side === "buy" ? "up" : "down"}">${t.s}${t.mine ? " (you)" : ""}</span><span>${t.q}</span><span>${t.p.toFixed(2)}</span></div>`).join("") : `<div class="empty">Waiting for trades…</div>`;
+
+  let val = st.cash, pnl = 0;
+  const pos = Object.entries(st.pos);
+  $("positions").innerHTML = pos.length ? `<table><thead><tr><th>Stock</th><th>Qty</th><th>Avg</th><th>Last</th><th>P&amp;L</th></tr></thead><tbody>${pos.map(([k, p]) => {
+    const l = sLast(k), u = (l - p.avg) * p.qty; val += l * p.qty; pnl += u;
+    return `<tr><td><b>${k}</b></td><td>${p.qty}</td><td>${p.avg.toFixed(2)}</td><td>${l.toFixed(2)}</td><td class="${u >= 0 ? "up" : "down"}">${u >= 0 ? "+" : ""}${u.toFixed(0)}</td></tr>`;
+  }).join("")}</tbody></table>` : `<div class="empty">No positions. Buy something above.</div>`;
+  $("openOrders").innerHTML = st.open.length ? `<table><thead><tr><th>Order</th><th>Qty</th><th>Price</th><th>Status</th></tr></thead><tbody>${st.open.map(o => `<tr><td class="${o.side === "buy" ? "up" : "down"}">${o.side} ${o.s}</td><td>${o.q}</td><td>${o.type === "limit" ? o.limit.toFixed(2) : "market"}</td><td class="warn">pending</td></tr>`).join("")}</tbody></table>` : `<div class="empty">None.</div>`;
+
+  $("fVal").textContent = inr(val, 0);
+  $("fPnl").textContent = (pnl >= 0 ? "+" : "") + inr(pnl, 0);
+  $("fPnl").className = pnl >= 0 ? "up" : "down";
+  $("fCash").textContent = inr(st.cash, 0);
+  estimate();
+
+  $("metrics").innerHTML = MET.map(m => {
+    const a = st.m[m.k], v = a[a.length - 1] ?? 0, mx = Math.max(1, ...a), pts = a.map((y, i) => `${(i / 39 * 100).toFixed(1)},${(32 - y / mx * 28).toFixed(1)}`).join(" ");
+    return `<div class="m"><span>${m.n}</span><b class="${m.bad(v) ? "down" : ""}">${m.f(v)}</b><svg viewBox="0 0 100 34" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="${m.bad(v) ? "var(--down)" : "var(--up)"}" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg></div>`;
+  }).join("");
+
+  document.querySelectorAll(".store").forEach(el => el.classList.toggle("down", el.dataset.k === "redis" && st.chaos.redis));
+}
+
+function estimate() {
+  const q = Math.max(0, Math.floor(Number($("qty").value) || 0));
+  const px = st.type === "limit" ? Number($("limit").value) || 0 : sLast(st.sel);
+  $("est").textContent = inr(q * px);
+  const go = $("goBtn");
+  go.textContent = `${st.side === "buy" ? "Buy" : "Sell"} ${st.sel}`;
+  go.className = "go" + (st.side === "sell" ? " s" : "");
+}
+
+const chart = $("chart");
+function draw() {
+  const W = chart.clientWidth, H = chart.clientHeight; if (!W || !H) return;
+  const d = shown[st.sel], L = 4, R = 70, T = 12, B = 22;
+  const lo = Math.min(...d), hi = Math.max(...d), pad = (hi - lo) * 0.12 || 1, y0 = lo - pad, y1 = hi + pad;
+  const x = i => L + i / (d.length - 1) * (W - L - R), y = v => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B);
+  const line = d.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
+  const upDay = d[d.length - 1] >= d[0], col = upDay ? "var(--up)" : "var(--down)";
+  let grid = "";
+  for (let k = 0; k <= 4; k++) {
+    const v = y0 + (y1 - y0) * k / 4, yy = y(v);
+    grid += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${W - R + 8}" y="${yy + 4}">${v.toFixed(v > 1000 ? 0 : 1)}</text>`;
+  }
+  const ly = y(d[d.length - 1]);
+  chart.innerHTML = `<svg role="img" aria-label="Price of ${st.sel} over the last two minutes">
+    ${grid}
+    <path d="${line}L${x(d.length - 1)},${H - B}L${L},${H - B}Z" fill="${col}" opacity=".1"/>
+    <path d="${line}" fill="none" stroke="${col}" stroke-width="2"/>
+    <line x1="${L}" x2="${W - R}" y1="${y(d[0])}" y2="${y(d[0])}" stroke="var(--muted)" stroke-dasharray="3 4" opacity=".6"/>
+    <rect x="${W - R + 2}" y="${ly - 11}" width="${R - 4}" height="22" rx="4" fill="${col}"/>
+    <text x="${W - R / 2}" y="${ly + 4}" text-anchor="middle" style="fill:#fff;font-weight:600">${d[d.length - 1].toFixed(2)}</text>
+    <text x="${L}" y="${H - 6}">2 min ago</text><text x="${W - R}" y="${H - 6}" text-anchor="end">now</text>
+  </svg>`;
+}
+const chartObs = new ResizeObserver(draw); chartObs.observe(chart);
+
+// ---------- wiring ----------
+$("flow").innerHTML = STATIONS.map((x, i) => `<div class="st" id="st-${x.k}"><em>${i + 1}</em><b>${x.b}</b><small>${x.d}</small></div>`).join("");
+$("stores").innerHTML = STORES.map(x => `<div class="store" data-k="${x.k}"><b>${x.b}</b>${x.d}</div>`).join("");
+$("watch").addEventListener("click", e => {
+  const b = e.target.closest(".sym"); if (!b) return;
+  st.sel = b.dataset.s; st.book = makeBook(sLast(st.sel));
+  $("limit").value = sLast(st.sel).toFixed(2); render();
+});
+const seg = (a, b, key, va, vb) => {
+  $(a).onclick = () => { st[key] = va; $(a).setAttribute("aria-pressed", "true"); $(b).setAttribute("aria-pressed", "false"); after(); };
+  $(b).onclick = () => { st[key] = vb; $(b).setAttribute("aria-pressed", "true"); $(a).setAttribute("aria-pressed", "false"); after(); };
+};
+const after = () => { $("limitWrap").hidden = st.type !== "limit"; if (!$("limit").value) $("limit").value = sLast(st.sel).toFixed(2); estimate(); };
+seg("sideBuy", "sideSell", "side", "buy", "sell");
+seg("typeMkt", "typeLmt", "type", "market", "limit");
+$("qty").addEventListener("input", estimate);
+$("limit").addEventListener("input", estimate);
+$("orderForm").addEventListener("submit", submit);
+[["chMatch", "match"], ["chKafka", "kafka"], ["chRedis", "redis"]].forEach(([id, k]) => $(id).addEventListener("change", e => {
+  st.chaos[k] = e.target.checked;
+  if (k === "match" && !e.target.checked && st.open.length) say("Matching engine back: pending orders will fill when their price is reached.", "up");
+  render();
+}));
+
+for (let i = 0; i < 30; i++) metrics();
+for (let i = 0; i < 8; i++) step();
+$("limit").value = sLast(st.sel).toFixed(2);
+render();
+setInterval(step, 800);
+}
+</script>
+</body>
+</html>

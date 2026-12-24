@@ -1,0 +1,4 @@
+# Files not packaged by "helm package"
+.DS_Store
+*.swp
+*.bak

@@ -1,0 +1,424 @@
+<title>konka.tech Demo</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: single centered column (max 880px), sticky top nav, hero with a live "pipeline" card, then posts / projects / about. */
+:root {
+  --bg: #f5f7f8;
+  --surface: #ffffff;
+  --fg: #14202b;
+  --muted: #5b6b78;
+  --line: #dde3e8;
+  --accent: #0f6f8f;
+  --accent-soft: #e2f0f5;
+  --ok: #1f8a4c;
+  --term-bg: #13202a;
+  --term-fg: #d6e2ea;
+  --term-dim: #7f93a3;
+  --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f171e; --surface: #16212a; --fg: #e4ecf1; --muted: #93a5b3; --line: #26343f;
+    --accent: #5cc2e0; --accent-soft: #173341; --ok: #4fcf86;
+    --term-bg: #0a1117; --term-fg: #d6e2ea; --term-dim: #6f8496;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f171e; --surface: #16212a; --fg: #e4ecf1; --muted: #93a5b3; --line: #26343f;
+  --accent: #5cc2e0; --accent-soft: #173341; --ok: #4fcf86;
+  --term-bg: #0a1117; --term-fg: #d6e2ea; --term-dim: #6f8496;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg);
+  font-family: var(--font-body); font-size: 16px; line-height: 1.6;
+}
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+
+.wrap {
+  max-width: 880px; margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+
+.demo-bar {
+  background: var(--accent-soft); color: var(--fg);
+  font-size: 13px; text-align: center; padding-block: 6px;
+}
+
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+header.nav {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--line);
+}
+.nav .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-block: 14px; flex-wrap: wrap; }
+.logo { font-family: var(--font-mono); font-weight: 500; font-size: 17px; color: var(--fg); }
+.logo span { color: var(--accent); }
+.nav nav { display: flex; gap: 20px; font-size: 15px; flex-wrap: wrap; }
+.nav nav a { color: var(--muted); }
+.nav nav a:hover { color: var(--fg); text-decoration: none; }
+
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; line-height: 1.15; margin: 0; }
+h1 { font-size: clamp(34px, 6vw, 52px); font-weight: 700; letter-spacing: -0.02em; }
+h2 { font-size: 26px; font-weight: 700; }
+h3 { font-size: 19px; font-weight: 500; }
+.label { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+
+/* Hero */
+.hero { display: grid; grid-template-columns: 1.15fr 1fr; gap: 40px; align-items: center; padding-block: 56px 48px; }
+.hero > div { min-width: 0; }
+.hero p.lead { font-size: 18px; color: var(--muted); max-width: 34ch; margin: 18px 0 24px; }
+.cta { display: flex; gap: 12px; flex-wrap: wrap; }
+.btn { display: inline-block; padding: 10px 18px; border-radius: 8px; font-weight: 500; font-size: 15px; }
+.btn.primary { background: var(--accent); color: var(--bg); }
+.btn.ghost { border: 1px solid var(--line); color: var(--fg); }
+.btn:hover { text-decoration: none; filter: brightness(1.05); }
+
+.term {
+  background: var(--term-bg); color: var(--term-fg);
+  border-radius: 12px; padding: 16px 18px;
+  font-family: var(--font-mono); font-size: 13px; line-height: 1.75;
+  overflow-x: auto; box-shadow: 0 12px 32px -18px rgba(10, 20, 30, 0.6);
+}
+.term .dots { display: flex; gap: 6px; margin-bottom: 10px; }
+.term .dots i { width: 10px; height: 10px; border-radius: 50%; background: var(--term-dim); opacity: 0.5; }
+.term .p { color: var(--term-dim); }
+.term .ok { color: #4fcf86; }
+.term .k { color: #7cc7e8; }
+.term .line { white-space: nowrap; }
+@media (prefers-reduced-motion: no-preference) {
+  .term .line { animation: rise 0.4s ease both; }
+  .term .line:nth-child(3) { animation-delay: 0.15s; }
+  .term .line:nth-child(4) { animation-delay: 0.3s; }
+  .term .line:nth-child(5) { animation-delay: 0.45s; }
+  .term .line:nth-child(6) { animation-delay: 0.6s; }
+  .term .line:nth-child(7) { animation-delay: 0.75s; }
+  @keyframes rise { from { opacity: 0.25; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+}
+
+section { padding-block: 40px; border-top: 1px solid var(--line); }
+.sec-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 22px; flex-wrap: wrap; }
+
+/* Posts */
+.posts { display: grid; gap: 4px; }
+.post-row {
+  display: grid; grid-template-columns: 110px 1fr auto; gap: 18px; align-items: baseline;
+  padding: 14px 12px; margin-inline: -12px; border-radius: 8px; color: var(--fg);
+}
+.post-row:hover { background: var(--surface); text-decoration: none; }
+.post-row > * { min-width: 0; }
+.post-row time { font-family: var(--font-mono); font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.post-row h3 { font-size: 18px; }
+.post-row .meta { font-size: 13px; color: var(--muted); margin-top: 4px; }
+.post-row .rt { font-family: var(--font-mono); font-size: 12px; color: var(--muted); white-space: nowrap; }
+.tag { font-family: var(--font-mono); font-size: 12px; color: var(--accent); }
+
+/* Projects */
+.filters { display: flex; gap: 8px; flex-wrap: wrap; }
+.filters button {
+  font-family: var(--font-mono); font-size: 13px; cursor: pointer;
+  padding: 5px 12px; border-radius: 999px;
+  border: 1px solid var(--line); background: transparent; color: var(--muted);
+}
+.filters button:hover { color: var(--fg); }
+.filters button[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.kind { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+.project .top { display: flex; justify-content: space-between; gap: 8px; }
+.projects { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.project { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.project p { margin: 0; color: var(--muted); font-size: 14.5px; flex: 1; }
+.stack { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font-family: var(--font-mono); font-size: 11.5px; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--fg); }
+.status { font-family: var(--font-mono); font-size: 12px; color: var(--ok); }
+.status::before { content: "● "; }
+.status.wip { color: var(--muted); }
+
+/* About */
+.about { display: grid; grid-template-columns: 1.4fr 1fr; gap: 36px; }
+.about > div { min-width: 0; }
+.about p { margin: 0 0 14px; max-width: 60ch; }
+.facts { display: grid; gap: 10px; font-size: 14.5px; }
+.facts div { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px dashed var(--line); padding-bottom: 8px; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; font-family: var(--font-mono); font-size: 13.5px; text-align: right; }
+.contact-line { font-family: var(--font-mono); font-size: 14px; user-select: all; }
+
+footer { border-top: 1px solid var(--line); padding-block: 28px; font-size: 13px; color: var(--muted); }
+footer .wrap { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+footer code { font-family: var(--font-mono); font-size: 12px; }
+
+/* Post view */
+article { padding-block: 48px; max-width: 68ch; }
+article .back { font-size: 14px; }
+article h1 { font-size: clamp(30px, 5vw, 42px); margin: 18px 0 10px; }
+article .byline { color: var(--muted); font-size: 14px; margin-bottom: 28px; }
+article h2 { font-size: 22px; margin: 34px 0 10px; }
+article p, article li { font-size: 17px; }
+article pre {
+  background: var(--term-bg); color: var(--term-fg); border-radius: 10px;
+  padding: 16px 18px; overflow-x: auto; font-family: var(--font-mono); font-size: 13.5px; line-height: 1.6;
+}
+article code { font-family: var(--font-mono); font-size: 0.9em; }
+article p code, article li code { background: var(--accent-soft); padding: 1px 5px; border-radius: 4px; }
+.callout { border-left: 3px solid var(--accent); background: var(--surface); padding: 12px 16px; border-radius: 0 8px 8px 0; font-size: 15.5px; }
+
+@media (max-width: 720px) {
+  .hero { grid-template-columns: 1fr; padding-block: 36px 32px; gap: 28px; }
+  .projects { grid-template-columns: 1fr; }
+  .about { grid-template-columns: 1fr; }
+  .post-row { grid-template-columns: 1fr; gap: 2px; }
+  .post-row .rt { display: none; }
+}
+</style>
+
+<div class="demo-bar">Demo preview. Posts, links and contact details are sample content.</div>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="logo" href="#home">konka<span>.tech</span></a>
+    <nav aria-label="Main">
+      <a href="#home">Blog</a>
+      <a href="#projects">Projects</a>
+      <a href="#about">About</a>
+      <a href="#about">Contact</a>
+    </nav>
+  </div>
+</header>
+
+<main id="view-home" class="wrap">
+  <div class="hero">
+    <div>
+      <div class="label">DevOps · AI · ML</div>
+      <h1 style="margin-top:12px">I build cloud infrastructure and ship AI to production.</h1>
+      <p class="lead">Notes and projects from hands-on work with AWS, Azure, Terraform, GitLab CI, LLMs and machine learning. Everything here is built in public.</p>
+      <div class="cta">
+        <a class="btn primary" href="#home-posts">Read the blog</a>
+        <a class="btn ghost" href="#projects">See projects</a>
+      </div>
+    </div>
+    <div class="term" aria-label="Example deploy log for this site">
+      <div class="dots"><i></i><i></i><i></i></div>
+      <div class="line"><span class="p">$</span> git push origin main</div>
+      <div class="line"><span class="k">pipeline</span> #142 started</div>
+      <div class="line"><span class="ok">✓</span> build &nbsp;&nbsp;hugo --minify <span class="p">(1.8s)</span></div>
+      <div class="line"><span class="ok">✓</span> deploy &nbsp;aws s3 sync public/</div>
+      <div class="line"><span class="ok">✓</span> cache &nbsp;&nbsp;cloudfront invalidate /*</div>
+      <div class="line"><span class="ok">●</span> live &nbsp;&nbsp;&nbsp;https://konka.tech</div>
+    </div>
+  </div>
+
+  <section id="home-posts" style="scroll-margin-top:70px">
+    <div class="sec-head">
+      <h2>Latest posts</h2>
+      <a href="#home-posts" style="font-size:14px">All posts →</a>
+    </div>
+    <div class="posts">
+      <a class="post-row" href="#post">
+        <time datetime="2026-11-17">17 Nov 2026</time>
+        <div><h3>Hosting this blog on S3 + CloudFront with Terraform</h3>
+          <div class="meta"><span class="tag">#aws</span> <span class="tag">#terraform</span> <span class="tag">#cloudfront</span></div></div>
+        <span class="rt">8 min</span>
+      </a>
+      <a class="post-row" href="#post">
+        <time datetime="2026-11-10">10 Nov 2026</time>
+        <div><h3>Building a chatbot over my own docs with RAG</h3>
+          <div class="meta"><span class="tag">#ai</span> <span class="tag">#llm</span> <span class="tag">#rag</span></div></div>
+        <span class="rt">10 min</span>
+      </a>
+      <a class="post-row" href="#post">
+        <time datetime="2026-11-03">03 Nov 2026</time>
+        <div><h3>Deploying a 3-tier Task Manager app with GitLab CI</h3>
+          <div class="meta"><span class="tag">#gitlab-ci</span> <span class="tag">#ec2</span> <span class="tag">#docker</span></div></div>
+        <span class="rt">12 min</span>
+      </a>
+      <a class="post-row" href="#post">
+        <time datetime="2026-10-21">21 Oct 2026</time>
+        <div><h3>Why CloudFront certificates must live in us-east-1</h3>
+          <div class="meta"><span class="tag">#acm</span> <span class="tag">#til</span></div></div>
+        <span class="rt">3 min</span>
+      </a>
+      <a class="post-row" href="#post">
+        <time datetime="2026-10-08">08 Oct 2026</time>
+        <div><h3>My first Azure resource group, written in Terraform</h3>
+          <div class="meta"><span class="tag">#azure</span> <span class="tag">#terraform</span></div></div>
+        <span class="rt">6 min</span>
+      </a>
+    </div>
+  </section>
+
+  <section id="projects" style="scroll-margin-top:70px">
+    <div class="sec-head">
+      <h2>Projects</h2>
+      <div class="filters" role="group" aria-label="Filter projects">
+        <button type="button" id="f-all" data-f="all" aria-pressed="true">All</button>
+        <button type="button" id="f-devops" data-f="devops" aria-pressed="false">DevOps</button>
+        <button type="button" id="f-ai" data-f="ai" aria-pressed="false">AI</button>
+        <button type="button" id="f-ml" data-f="ml" aria-pressed="false">ML</button>
+      </div>
+    </div>
+    <div class="projects">
+      <div class="project" data-kind="ai">
+        <div class="top"><span class="kind">AI</span><span class="status">Live</span></div>
+        <h3>Docs Chatbot (RAG)</h3>
+        <p>Ask questions about my DevOps notes in plain English. Answers come from an LLM grounded in the notes, with sources linked.</p>
+        <div class="stack"><span class="chip">LLM</span><span class="chip">Embeddings</span><span class="chip">Vector DB</span></div>
+      </div>
+      <div class="project" data-kind="ai">
+        <div class="top"><span class="kind">AI</span><span class="status">Live</span></div>
+        <h3>Pipeline Failure Explainer</h3>
+        <p>Reads a failed CI job log and explains the likely cause and fix, posted as a comment on the merge request.</p>
+        <div class="stack"><span class="chip">LLM API</span><span class="chip">GitLab CI</span><span class="chip">Python</span></div>
+      </div>
+      <div class="project" data-kind="ai">
+        <div class="top"><span class="kind">AI</span><span class="status wip">In progress</span></div>
+        <h3>Infra Agent</h3>
+        <p>An AI agent that reads Terraform plans, flags risky changes and suggests safer settings before apply.</p>
+        <div class="stack"><span class="chip">Agents</span><span class="chip">Tool use</span><span class="chip">Terraform</span></div>
+      </div>
+      <div class="project" data-kind="ml">
+        <div class="top"><span class="kind">ML</span><span class="status">Live</span></div>
+        <h3>Log Anomaly Detection</h3>
+        <p>Spots unusual spikes in server logs and error rates, trained on normal traffic and alerting when patterns drift.</p>
+        <div class="stack"><span class="chip">scikit-learn</span><span class="chip">Isolation Forest</span><span class="chip">CloudWatch</span></div>
+      </div>
+      <div class="project" data-kind="ml">
+        <div class="top"><span class="kind">ML</span><span class="status">Live</span></div>
+        <h3>MLOps Pipeline</h3>
+        <p>Train, version and deploy a model automatically: new data triggers retraining, evaluation and a rollout to an API endpoint.</p>
+        <div class="stack"><span class="chip">MLflow</span><span class="chip">Docker</span><span class="chip">FastAPI</span></div>
+      </div>
+      <div class="project" data-kind="ml">
+        <div class="top"><span class="kind">ML</span><span class="status wip">In progress</span></div>
+        <h3>Cloud Cost Forecast</h3>
+        <p>Predicts next month's AWS bill from daily cost data so budget alerts fire before overspending, not after.</p>
+        <div class="stack"><span class="chip">Time series</span><span class="chip">pandas</span><span class="chip">Cost Explorer</span></div>
+      </div>
+      <div class="project" data-kind="devops">
+        <div class="top"><span class="kind">DevOps</span><span class="status">Live</span></div>
+        <h3>Task Manager</h3>
+        <p>A 3-tier web app (frontend, API, database) deployed to EC2 by a GitLab CI pipeline on every push.</p>
+        <div class="stack"><span class="chip">EC2</span><span class="chip">GitLab CI</span><span class="chip">Docker</span></div>
+      </div>
+      <div class="project" data-kind="devops">
+        <div class="top"><span class="kind">DevOps</span><span class="status">Live</span></div>
+        <h3>konka.tech</h3>
+        <p>This site. Static Hugo build in a private S3 bucket behind CloudFront, all provisioned with Terraform.</p>
+        <div class="stack"><span class="chip">S3</span><span class="chip">CloudFront</span><span class="chip">Terraform</span></div>
+      </div>
+      <div class="project" data-kind="devops">
+        <div class="top"><span class="kind">DevOps</span><span class="status wip">In progress</span></div>
+        <h3>Azure IaC Lab</h3>
+        <p>Working through Azure services one at a time, each one defined in Terraform before touching the portal.</p>
+        <div class="stack"><span class="chip">Azure</span><span class="chip">Terraform</span><span class="chip">az CLI</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="about" style="scroll-margin-top:70px">
+    <div class="about">
+      <div>
+        <h2 style="margin-bottom:16px">About</h2>
+        <p>I'm Konka, a DevOps engineer working on cloud infrastructure, automation, and AI/ML systems. I like turning manual steps into pipelines, and models from notebooks into services people can use.</p>
+        <p>This blog is where I write down what I learn, including the mistakes, so the next person (often future me) has an easier time.</p>
+        <p class="label" style="margin-top:22px">Get in touch</p>
+        <p class="contact-line">hello@konka.tech</p>
+        <p style="font-size:14.5px"><a href="https://github.com/">GitHub</a> · <a href="https://www.linkedin.com/">LinkedIn</a> · <a href="#about">Resume (PDF)</a></p>
+      </div>
+      <dl class="facts">
+        <div><dt>Based in</dt><dd>India</dd></div>
+        <div><dt>Clouds</dt><dd>AWS · Azure</dd></div>
+        <div><dt>IaC</dt><dd>Terraform</dd></div>
+        <div><dt>CI/CD</dt><dd>GitLab CI</dd></div>
+        <div><dt>Containers</dt><dd>Docker</dd></div>
+        <div><dt>AI</dt><dd>LLMs · RAG · Agents</dd></div>
+        <div><dt>ML</dt><dd>Python · scikit-learn · MLflow</dd></div>
+        <div><dt>OS</dt><dd>Linux</dd></div>
+      </dl>
+    </div>
+  </section>
+</main>
+
+<main id="view-post" class="wrap" hidden>
+  <article>
+    <a class="back" href="#home">← All posts</a>
+    <h1>Hosting this blog on S3 + CloudFront with Terraform</h1>
+    <div class="byline">17 Nov 2026 · 8 min read · <span class="tag">#aws</span> <span class="tag">#terraform</span></div>
+
+    <p>This site is a set of static HTML files. No server, no database. Here's how it gets from a Markdown file on my laptop to <code>https://konka.tech</code>.</p>
+
+    <h2>The pieces</h2>
+    <ul>
+      <li><strong>S3</strong> stores the built files in a private bucket.</li>
+      <li><strong>CloudFront</strong> serves them over HTTPS from edge locations close to readers.</li>
+      <li><strong>ACM</strong> issues the free TLS certificate.</li>
+      <li><strong>GitLab CI</strong> builds and uploads the site on every push.</li>
+    </ul>
+
+    <h2>Keeping the bucket private</h2>
+    <p>The bucket blocks all public access. CloudFront reads it through an Origin Access Control, so the only way to reach the files is through the CDN.</p>
+<pre><code>resource "aws_cloudfront_origin_access_control" "site" {
+  name                              = "konka-tech-oac"
+  origin_access_control_origin_type = "s3"
+  signing_behavior                  = "always"
+  signing_protocol                  = "sigv4"
+}</code></pre>
+
+    <div class="callout"><strong>Gotcha:</strong> the ACM certificate for CloudFront has to be created in <code>us-east-1</code>, even if everything else runs in <code>ap-south-1</code>.</div>
+
+    <h2>Deploying on push</h2>
+<pre><code>deploy:
+  stage: deploy
+  script:
+    - hugo --minify
+    - aws s3 sync public/ s3://$BUCKET --delete
+    - aws cloudfront create-invalidation --distribution-id $CF_ID --paths "/*"</code></pre>
+    <p>That's the whole loop: write, push, and the site updates in about a minute.</p>
+  </article>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>© 2026 Konka</span>
+    <span><code>hugo → s3 → cloudfront</code> · deployed by GitLab CI</span>
+  </div>
+</footer>
+
+<script>
+(function () {
+  var home = document.getElementById('view-home');
+  var post = document.getElementById('view-post');
+  function route() {
+    var h = location.hash.replace('#', '');
+    var isPost = h === 'post';
+    post.hidden = !isPost;
+    home.hidden = isPost;
+    if (isPost) { window.scrollTo(0, 0); return; }
+    if (h === 'home' || h === '') { window.scrollTo(0, 0); return; }
+    var el = document.getElementById(h);
+    if (el) el.scrollIntoView();
+  }
+  window.addEventListener('hashchange', route);
+  route();
+
+  var buttons = document.querySelectorAll('.filters button');
+  var cards = document.querySelectorAll('.project');
+  buttons.forEach(function (b) {
+    b.addEventListener('click', function () {
+      var f = b.getAttribute('data-f');
+      buttons.forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+      cards.forEach(function (c) { c.hidden = f !== 'all' && c.getAttribute('data-kind') !== f; });
+    });
+  });
+})();
+</script>

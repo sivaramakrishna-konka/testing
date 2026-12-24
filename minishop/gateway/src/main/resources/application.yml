@@ -1,0 +1,26 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: gateway
+
+# Backend service addresses (overridden by environment variables in docker-compose.yml)
+services:
+  user: ${USER_SERVICE_URL:http://localhost:8081}
+  product: ${PRODUCT_SERVICE_URL:http://localhost:3000}
+  cart: ${CART_SERVICE_URL:http://localhost:8083}
+  order: ${ORDER_SERVICE_URL:http://localhost:8082}
+  payment: ${PAYMENT_SERVICE_URL:http://localhost:8000}
+
+jwt:
+  secret: ${JWT_SECRET}      # same secret as user-service, which signs the tokens
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway   # /actuator/gateway/routes lists the routes
+  endpoint:
+    gateway:
+      access: read-only

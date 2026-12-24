@@ -1,0 +1,7 @@
+# Helm chart for MiniShop: every component from one set of templates + values.
+apiVersion: v2
+name: minishop
+description: MiniShop e-commerce app (React, Java gateway + 6 services, 5 data stores)
+type: application
+version: 0.1.0          # version of this chart: bump when the templates or values change
+appVersion: "1.0"       # version of the app it deploys (informational)

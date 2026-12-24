@@ -1,0 +1,57 @@
+{
+  "index_patterns": [
+    "logs-minishop-*"
+  ],
+  "data_stream": {},
+  "priority": 200,
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0
+    },
+    "mappings": {
+      "properties": {
+        "@timestamp": {
+          "type": "date"
+        },
+        "message": {
+          "type": "text"
+        },
+        "log": {
+          "type": "text"
+        },
+        "level": {
+          "type": "keyword"
+        },
+        "service": {
+          "type": "keyword"
+        },
+        "trace_id": {
+          "type": "keyword"
+        },
+        "stream": {
+          "type": "keyword"
+        },
+        "app": {
+          "type": "flattened"
+        },
+        "data_stream": {
+          "properties": {
+            "type": {
+              "type": "constant_keyword"
+            },
+            "dataset": {
+              "type": "constant_keyword"
+            },
+            "namespace": {
+              "type": "constant_keyword"
+            }
+          }
+        }
+      }
+    }
+  },
+  "_meta": {
+    "description": "MiniShop logs (data stream logs-minishop-kind, written by Logstash). Priority 200 beats Elastic's built-in logs-*-* template (100). 0 replicas: single-node lab (otherwise health is yellow). app = the parsed app JSON, flattened so services with different field types never conflict."
+  }
+}

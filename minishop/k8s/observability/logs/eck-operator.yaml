@@ -1,0 +1,17 @@
+# ECK operator values (Elastic Cloud on Kubernetes). Release "elastic-operator", namespace "elastic-system".
+#
+# What an operator is: a program running in the cluster that knows how to run one product.
+# You describe WHAT you want in a small YAML (kind: Elasticsearch, Kibana, Logstash) and the
+# operator creates the StatefulSets, Services, TLS certificates, passwords and users for it,
+# and keeps them healthy. Our files elasticsearch.yaml, kibana.yaml, logstash.yaml are such YAMLs.
+
+# Only watch namespace "logging" (where our Elasticsearch/Kibana/Logstash live)
+managedNamespaces: [logging]
+
+# Don't send usage statistics to Elastic
+telemetry:
+  disabled: true
+
+resources:
+  requests: { cpu: 50m, memory: 150Mi }
+  limits: { memory: 512Mi }

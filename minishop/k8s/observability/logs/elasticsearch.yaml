@@ -1,0 +1,36 @@
+# Elasticsearch: stores the log lines and searches them. Managed by the ECK operator.
+#
+# ECK creates from this:
+#   StatefulSet  minishop-es-default        1 pod: minishop-es-default-0
+#   Service      minishop-es-http           https://minishop-es-http.logging:9200 (TLS on, cert made by ECK)
+#   Secret       minishop-es-elastic-user   password of the built-in admin user "elastic"
+#   PVC          elasticsearch-data-minishop-es-default-0   the index files (5Gi, kind's "standard" class)
+apiVersion: elasticsearch.k8s.elastic.co/v1
+kind: Elasticsearch
+metadata:
+  name: minishop
+  namespace: logging
+spec:
+  version: 9.6.0
+  nodeSets:
+    - name: default
+      count: 1                       # one node: a lab. Production runs 3+ for safety
+      podTemplate:
+        spec:
+          containers:
+            - name: elasticsearch
+              env:
+                # JVM heap: half of the container memory is the usual rule (the rest is file cache)
+                - name: ES_JAVA_OPTS
+                  value: "-Xms1g -Xmx1g"
+              resources:
+                requests: { cpu: 500m, memory: 2Gi }
+                limits: { memory: 2Gi }
+      volumeClaimTemplates:
+        - metadata:
+            name: elasticsearch-data   # this exact name is what ECK expects
+          spec:
+            accessModes: [ReadWriteOnce]
+            storageClassName: standard
+            resources:
+              requests: { storage: 5Gi }

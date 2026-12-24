@@ -1,0 +1,14 @@
+# kind overlay: the base + what only the kind cluster needs.
+#   kubectl kustomize overlays/kind          # print the final YAML
+#   kubectl apply -k overlays/kind           # deploy
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+patches:
+  # frontend on the control-plane node with hostPort 80 -> server port 8080 (../../../kind/cluster.yaml)
+  - path: frontend-hostport.yaml
+# Images: kind.sh load copies minishop-*:latest into the nodes. To pin a tag instead:
+# images:
+#   - name: minishop-gateway
+#     newTag: "1.0"

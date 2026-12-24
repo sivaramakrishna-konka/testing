@@ -1,0 +1,78 @@
+{{/* One StatefulSet + headless Service + volume per entry under "datastores:" in values.yaml. */}}
+{{- range $key, $d := .Values.datastores }}
+{{- if ne $d.enabled false }}
+{{- $labels := dict "name" $key "root" $ }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $key }}
+  labels:
+    {{- include "minishop.labels" $labels | nindent 4 }}
+spec:
+  clusterIP: None            # headless: DNS "{{ $key }}" points straight at the pod
+  selector:
+    {{- include "minishop.selector" $labels | nindent 4 }}
+  ports:
+    {{- range $d.ports }}
+    - name: {{ .name }}
+      port: {{ .port }}
+    {{- end }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $key }}
+  labels:
+    {{- include "minishop.labels" $labels | nindent 4 }}
+spec:
+  serviceName: {{ $key }}
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "minishop.selector" $labels | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "minishop.labels" $labels | nindent 8 }}
+      annotations:
+        checksum/config: {{ include "minishop.checksum" (dict "c" $d "root" $) }}
+    spec:
+      containers:
+        - name: {{ $key }}
+          image: {{ $d.image }}
+          {{- with $d.args }}
+          args:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- if or $d.config $d.secrets }}
+          envFrom:
+            {{- if $d.config }}
+            - configMapRef: { name: {{ $key }}-config }
+            {{- end }}
+            {{- if $d.secrets }}
+            - secretRef: { name: {{ $key }}-secrets }
+            {{- end }}
+          {{- end }}
+          ports:
+            {{- range $d.ports }}
+            - name: {{ .name }}
+              containerPort: {{ .port }}
+            {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: {{ $d.mountPath }}
+          readinessProbe:
+            {{- toYaml $d.readinessProbe | nindent 12 }}
+          resources:
+            {{- toYaml $d.resources | nindent 12 }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: {{ $d.storage }}
+{{- end }}
+{{- end }}

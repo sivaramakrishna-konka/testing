@@ -1,0 +1,15 @@
+# Non-secret settings for order. Loaded as environment variables (envFrom in deployment.yaml).
+# Kubernetes DNS resolves Service names (mysql, cart-service, ...) inside the cluster.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: order-config
+  namespace: minishop
+data:
+  DB_URL: jdbc:postgresql://postgres:5432/orders
+  DB_USER: minishop
+  RABBITMQ_HOST: rabbitmq
+  RABBITMQ_USER: minishop
+  CART_SERVICE_URL: http://cart-service:8083
+  PRODUCT_SERVICE_URL: http://product-service:3000
+  PAYMENT_SERVICE_URL: http://payment-service:8000

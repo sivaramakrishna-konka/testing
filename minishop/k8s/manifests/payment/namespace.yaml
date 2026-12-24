@@ -1,0 +1,8 @@
+# Namespace "minishop". The same file is in every folder, so each folder can be applied on its own
+# ("kubectl apply -f cart/"); applying it again changes nothing.
+# CAREFUL: "kubectl delete -f cart/" deletes this namespace too, and with it ALL of MiniShop.
+# To remove one service only: kubectl delete -f cart/deployment.yaml -f cart/service.yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: minishop

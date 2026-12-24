@@ -1,0 +1,10 @@
+# Non-secret settings for mysql. Loaded as environment variables (envFrom in statefulset.yaml).
+# Kubernetes DNS resolves Service names (mysql, cart-service, ...) inside the cluster.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mysql-config
+  namespace: minishop
+data:
+  MYSQL_DATABASE: users
+  MYSQL_USER: minishop

@@ -1,0 +1,45 @@
+# kind cluster for MiniShop: Kubernetes nodes run as Docker containers on the dev server.
+#
+#   minishop-control-plane   API server, etcd, scheduler + an ingress port mapping
+#   minishop-worker          runs the app pods
+#   minishop-worker2         runs the app pods
+#
+# Port mappings (host -> control-plane container). They can only be set at create time:
+# changing them means delete + create.
+#   host 8080  -> 80      shop (frontend hostPort 80; host 80 is used by the docker compose MiniShop)
+#   host 8443  -> 443     for an ingress controller later
+#   host 3000  -> 30300   Grafana  (NodePort 30300, observability/metrics/kube-prometheus-stack.yaml)
+#   host 5601  -> 30561   Kibana   (NodePort 30561, https, observability/logs/kibana.yaml)
+#   host 16686 -> 31686   Jaeger UI (NodePort 31686, day 6)
+# A NodePort answers on every node; mapping it on the control-plane container is enough.
+# ⚠️ lab.conf INGRESS=all: these ports are open to the internet (logins: random passwords).
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: minishop
+nodes:
+  - role: control-plane
+    labels:
+      ingress-ready: "true"          # the ingress controller will be scheduled here
+    extraPortMappings:
+      - containerPort: 80
+        hostPort: 8080
+        protocol: TCP
+      - containerPort: 443
+        hostPort: 8443
+        protocol: TCP
+      - containerPort: 30300         # Grafana
+        hostPort: 3000
+        protocol: TCP
+      - containerPort: 30561         # Kibana
+        hostPort: 5601
+        protocol: TCP
+      - containerPort: 31686         # Jaeger UI (day 6)
+        hostPort: 16686
+        protocol: TCP
+  - role: worker
+  - role: worker
+networking:
+  # The API server listens on the server's localhost only: use kubectl on the server
+  # (or an SSH tunnel), so the cluster admin port is never open to the internet.
+  apiServerAddress: "127.0.0.1"
+  apiServerPort: 6443

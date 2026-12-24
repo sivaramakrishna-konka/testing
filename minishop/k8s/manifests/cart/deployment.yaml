@@ -1,0 +1,38 @@
+# cart-service (Go): shopping carts. Data: Redis.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cart-service
+  namespace: minishop
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cart-service
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: cart-service
+    spec:
+      initContainers:
+        - name: wait-for-redis
+          image: busybox:1.37
+          command: ["sh", "-c", "until nc -z -w 2 redis 6379; do echo waiting for redis; sleep 3; done"]
+      containers:
+        - name: cart-service
+          image: minishop-cart-service:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef: { name: cart-config }     # config.yaml
+          ports:
+            - name: http
+              containerPort: 8083
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 15
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 20m, memory: 16Mi }
+            limits: { memory: 64Mi }
