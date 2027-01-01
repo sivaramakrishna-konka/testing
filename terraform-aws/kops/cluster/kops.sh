@@ -7,12 +7,15 @@
 #                              renders cluster.tmpl.yaml, runs kops
 #
 # Usage:
-#   ./kops.sh                    interactive menus
-#   ./kops.sh <env> <action>     e.g. ./kops.sh dev render
+#   ./kops.sh                    menu (comes back after each action, q quits)
+#   ./kops.sh <env>              menu for that env
+#   ./kops.sh <env> <action>     run one action and exit, e.g. ./kops.sh dev render
 #
 # Actions:
+#   status      cluster, instance groups, nodes, EBS volumes (read-only)
 #   render      fetch network -> write .build/<env>/cluster.yaml (no AWS changes)
-#   create      render -> kops create -> preview -> confirm -> build cluster
+#   create      render -> kops create -> preview -> confirm -> build -> validate
+#   recreate    delete (type name) -> create -> validate, in one go
 #   apply       render -> spec diff -> replace -> preview -> confirm -> update -> rolling-update
 #   validate    wait until the cluster is healthy (up to 15m)
 #   kubeconfig  write admin kubeconfig to ~/.kube/config (valid 18h)
@@ -50,23 +53,19 @@ for c in kops terraform aws curl; do command -v "$c" >/dev/null || die "$c is no
 ENVS=()
 for f in "$DIR"/values/*.yaml; do ENVS+=("$(basename "$f" .yaml)"); done
 
-if [[ -n "${1:-}" ]]; then ENV="$1"; else choose "Select environment:" "${ENVS[@]}"; ENV="$REPLY_ITEM"; fi
+if [[ -n "${1:-}" ]]; then
+  ENV="$1"
+elif ((${#ENVS[@]} == 1)); then
+  ENV="${ENVS[0]}"                      # only one env: no need to ask
+else
+  choose "Select environment:" "${ENVS[@]}"; ENV="$REPLY_ITEM"
+fi
 [[ " ${ENVS[*]} " == *" $ENV "* ]] || die "Unknown env '$ENV'. Found: ${ENVS[*]}"
 
-ACTIONS=(render create apply validate kubeconfig delete)
-if [[ -n "${2:-}" ]]; then
-  ACTION="$2"
-else
-  choose "Select action:" \
-    "render     - build cluster.yaml only (no changes)" \
-    "create     - first-time cluster build" \
-    "apply      - push spec changes + rolling update" \
-    "validate   - wait for cluster healthy" \
-    "kubeconfig - export admin kubeconfig" \
-    "delete     - delete the cluster"
-  ACTION="${REPLY_ITEM%% *}"
-fi
-[[ " ${ACTIONS[*]} " == *" $ACTION "* ]] || die "Unknown action '$ACTION'. Use: ${ACTIONS[*]}"
+ACTIONS=(status render create apply validate kubeconfig recreate delete)
+ACTION="${2:-menu}"
+[[ "$ACTION" == menu || " ${ACTIONS[*]} " == *" $ACTION "* ]] ||
+  die "Unknown action '$ACTION'. Use: ${ACTIONS[*]}"
 
 #------------------------------- Settings -------------------------------------#
 VALUES="$DIR/values/$ENV.yaml"
@@ -91,10 +90,23 @@ export KOPS_STATE_STORE="${KOPS_STATE_STORE:-$(value stateStore)}"   # env var o
 [[ "$KOPS_STATE_STORE" == s3://* || "$KOPS_STATE_STORE" == file://* ]] ||
   die "Bad state store '$KOPS_STATE_STORE' (must start with s3://)."
 
+nested() {   # value under a top-level block: nested dns type
+  awk -v b="$1:" -v k="$2:" '$1 == b { f = 1; next } /^[^ #]/ { f = 0 } f && $1 == k { print $2; exit }' "$VALUES"
+}
+DNS_TYPE="$(nested dns type)"
+API_MODE="$(nested api mode)"
+[[ "$DNS_TYPE" == "public" || "$DNS_TYPE" == "none" ]] || die "dns.type must be public or none (got '$DNS_TYPE')."
+[[ "$API_MODE" == "dns" || "$API_MODE" == "loadBalancer" ]] || die "api.mode must be dns or loadBalancer (got '$API_MODE')."
+if [[ "$DNS_TYPE" == "none" ]]; then
+  [[ "$CLUSTER" == *.k8s.local ]] || die "dns.type none needs a clusterName ending in .k8s.local."
+  [[ "$API_MODE" == "loadBalancer" ]] || die "api.mode dns needs dns.type public (nothing to point a name at)."
+else
+  [[ "$CLUSTER" == *".$(nested dns zone)" ]] || die "clusterName '$CLUSTER' must be a subdomain of dns.zone."
+fi
+
 echo "------------------------------"
 echo " Env     : $ENV"
 echo " Cluster : $CLUSTER"
-echo " Action  : $ACTION"
 echo " State   : $KOPS_STATE_STORE"
 echo "------------------------------"
 
@@ -153,8 +165,45 @@ render() {
   echo "✅ Rendered: $RENDERED"
 }
 
+#------------------------- Wait for the API DNS record ------------------------#
+# dns-controller creates api.<cluster> in Route53 only after the control plane boots.
+# Looking the name up BEFORE that makes the local resolver cache "no such host"
+# for up to 15 min (Route53 negative TTL). So: ask the Route53 API first (no cache),
+# and only let kops/kubectl resolve the name once the record holds a real IP.
+wait_api_record() {
+  local zone_id ip i
+  zone_id=$(aws route53 list-hosted-zones-by-name --dns-name "$(nested dns zone)" \
+    --query 'HostedZones[0].Id' --output text)
+  step "Waiting for api.$CLUSTER in Route53 (created after the control plane boots)"
+  for ((i = 0; i < 90; i++)); do   # 90 x 10s = 15 min
+    ip=$(aws route53 list-resource-record-sets --hosted-zone-id "$zone_id" \
+      --query "ResourceRecordSets[?Name=='api.$CLUSTER.' && Type=='A'].ResourceRecords[0].Value | [0]" \
+      --output text)
+    # 203.0.113.123 = kops placeholder before dns-controller writes the real IP
+    if [[ "$ip" != "None" && "$ip" != "203.0.113.123" ]]; then
+      echo "✅ api.$CLUSTER -> $ip"
+      return
+    fi
+    printf '.'; sleep 10
+  done
+  echo; echo "⚠️  Record still missing after 15m; check the control-plane instance."
+}
+
 #--------------------------------- Actions ------------------------------------#
-case "$ACTION" in
+run() {
+case "$1" in
+  status)
+    if ! cluster_exists; then echo "Cluster $CLUSTER does not exist (state: $KOPS_STATE_STORE)."; return; fi
+    step "Cluster + instance groups"
+    kops get cluster --name "$CLUSTER"; echo
+    kops get ig --name "$CLUSTER"
+    step "Nodes"
+    timeout 20 kubectl get nodes -o wide 2>/dev/null || echo "(API not reachable: cluster still building, or kubeconfig expired -> kubeconfig)"
+    step "EBS volumes"
+    aws ec2 describe-volumes --filters "Name=tag:KubernetesCluster,Values=$CLUSTER" \
+      --query 'Volumes[].[Tags[?Key==`Name`].Value|[0],Size,VolumeType,State]' --output table
+    ;;
+
   render)
     render
     ;;
@@ -171,7 +220,13 @@ case "$ACTION" in
     step "kops update cluster --yes"
     kops update cluster --name "$CLUSTER" --yes --admin
     echo
-    echo "✅ Building. Takes ~5-10 min. Then: ./kops.sh $ENV validate"
+    echo "✅ Building. Takes ~5-10 min. Waiting for it to become healthy..."
+    run validate
+    ;;
+
+  recreate)
+    if cluster_exists; then run delete; else echo "$CLUSTER does not exist yet, creating it."; fi
+    run create
     ;;
 
   apply)
@@ -186,19 +241,35 @@ case "$ACTION" in
     kops update cluster --name "$CLUSTER"
     echo
     confirm "⚠️  This APPLIES the changes above to '$CLUSTER'."
-    kops update cluster --name "$CLUSTER" --yes
+    kops update cluster --name "$CLUSTER" --yes --admin   # --admin: keep a working kubeconfig
     step "kops rolling-update cluster (preview)"
-    kops rolling-update cluster --name "$CLUSTER"
-    echo
-    read -rp "Run rolling update now? (yes/no): " ans
-    if [[ "$ans" == "yes" ]]; then
-      kops rolling-update cluster --name "$CLUSTER" --yes
+    local rolled=yes plan
+    plan=$(kops rolling-update cluster --name "$CLUSTER" 2>&1) || true
+    echo "$plan"
+    if grep -q NeedsUpdate <<<"$plan"; then
+      echo
+      read -rp "Run rolling update now? (yes/no): " ans
+      if [[ "$ans" == "yes" ]]; then
+        kops rolling-update cluster --name "$CLUSTER" --yes
+      else
+        rolled=no
+        echo "Skipped. Later: kops rolling-update cluster --name $CLUSTER --yes"
+      fi
     else
-      echo "Skipped. Later: kops rolling-update cluster --name $CLUSTER --yes"
+      echo "✅ No instances need replacing."
+    fi
+    # Remove AWS resources the spec no longer has (old SG rules etc.).
+    # Only once all instances run the new config, else old ones could lose access.
+    if [[ "$rolled" == yes ]]; then
+      step "Cleaning up resources no longer in the spec (--prune)"
+      kops update cluster --name "$CLUSTER" --yes --prune --admin
+    else
+      echo "Prune skipped (rolling update pending). It runs on the next apply."
     fi
     ;;
 
   validate)
+    [[ "$DNS_TYPE" == "public" ]] && wait_api_record
     kops export kubeconfig --name "$CLUSTER" --admin >/dev/null
     kops validate cluster --name "$CLUSTER" --wait 15m
     ;;
@@ -218,3 +289,32 @@ case "$ACTION" in
     echo "✅ Deleted. VPC is untouched (Terraform owns it)."
     ;;
 esac
+}
+
+#----------------------------------- Main -------------------------------------#
+if [[ "$ACTION" != menu ]]; then run "$ACTION"; exit; fi
+
+while true; do
+  echo
+  echo "========== kops: $CLUSTER ($ENV) =========="
+  echo "  1) status      cluster, nodes, volumes (read-only)"
+  echo "  2) render      build .build/$ENV/cluster.yaml only"
+  echo "  3) create      first build -> waits until healthy"
+  echo "  4) apply       push values/template changes + rolling update"
+  echo "  5) validate    wait until healthy"
+  echo "  6) kubeconfig  export admin kubeconfig (18h)"
+  echo "  7) recreate    delete + create + validate"
+  echo "  8) delete      delete the cluster"
+  echo "  q) quit"
+  read -rp "Choose: " n || break               # Ctrl+D quits too
+  case "$n" in
+    q|Q) break ;;
+    [1-8])
+      # Subshell: an error or "Cancelled" ends only this action, then back to the menu.
+      # (set -e is re-enabled inside: bash ignores it in "cmd || ..." / "if cmd" contexts.)
+      set +e; ( set -e; run "${ACTIONS[$((n - 1))]}" ); rc=$?; set -e
+      ((rc == 0)) || echo "↩ action stopped (exit $rc), back to menu"
+      ;;
+    *) echo "Invalid choice." ;;
+  esac
+done

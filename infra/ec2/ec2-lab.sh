@@ -27,6 +27,7 @@
 #   status   Show state, IP and DNS for both instances
 #   sync     Copy the folders in DOCKER_SYNC_DIRS (lab.conf) to ~/<folder> on the Docker host with rsync.
 #            Runs by itself after a NEW docker-host is created; run it by hand to push changes.
+#            Also writes the shell aliases in DOCKER_ALIASES (lab.conf) for ec2-user, e.g. lab = kind.sh.
 #   register Create a runner in GitLab via the API and register gitlab-runner with its token.
 #            Default group: GROUP_ID in lab.conf; another group: ./ec2-lab.sh register <group-id>
 #            (offered automatically after creating gitlab-runner; see gitlab-runner-register.sh)
@@ -54,6 +55,7 @@ CREATE_GROUP=""      # group chosen for the runner being created (empty = GROUP_
 DOCKER_INSTANCE_TYPE="" DOCKER_VOLUME_SIZE="" RUNNER_INSTANCE_TYPE="" RUNNER_VOLUME_SIZE=""
 DOCKER_MARKET_TYPE="" RUNNER_MARKET_TYPE=""     # on-demand | spot
 DOCKER_SYNC_DIRS=""  # laptop folders copied to the Docker host after Create (space separated)
+DOCKER_ALIASES=()    # shell aliases for ec2-user on the Docker host, each "name=command"
 # shellcheck source=/dev/null
 [[ -f $CONF ]] && . "$CONF"
 REGION="${REGION:-${AWS_REGION:-${AWS_DEFAULT_REGION:-$(aws configure get region 2>/dev/null || true)}}}"
@@ -253,7 +255,8 @@ do_create() {
 SYNC_EXCLUDES=(--exclude node_modules --exclude dist --exclude target --exclude .git)
 
 do_sync() {
-  [[ -n $DOCKER_SYNC_DIRS ]] || { log "DOCKER_SYNC_DIRS is empty in lab.conf: nothing to copy"; return 0; }
+  [[ -n $DOCKER_SYNC_DIRS || ${#DOCKER_ALIASES[@]} -gt 0 ]] \
+    || { log "DOCKER_SYNC_DIRS and DOCKER_ALIASES are empty in lab.conf: nothing to do"; return 0; }
   command -v rsync >/dev/null || { warn "rsync not installed on this laptop (sudo apt install rsync)"; return 0; }
   load_instance docker-host || { warn "docker-host: no instance found. Create it first."; return 0; }
   [[ $I_STATE == running && -n $I_IP ]] || { warn "docker-host is $I_STATE; start it first"; return 0; }
@@ -282,6 +285,29 @@ do_sync() {
       warn "  rsync of $dir failed. Retry: ./ec2-lab.sh sync"
     fi
   done
+
+  sync_aliases "$target" "${ssh_opts[@]}"
+}
+
+# sync_aliases <user@host> <ssh options...>: write DOCKER_ALIASES to ~/.bashrc.d/ec2-lab.sh.
+# Amazon Linux's default ~/.bashrc loads every file in ~/.bashrc.d at login, so ~/.bashrc itself
+# is never edited. The file is rewritten on every sync: lab.conf is the single source of truth.
+sync_aliases() {
+  local target=$1 a name cmd body; shift
+  (( ${#DOCKER_ALIASES[@]} )) || return 0
+  body="# Written by ec2-lab.sh sync from DOCKER_ALIASES in lab.conf. Local edits are overwritten."$'\n'
+  for a in "${DOCKER_ALIASES[@]}"; do
+    name=${a%%=*} cmd=${a#*=}
+    if [[ ! $name =~ ^[A-Za-z_][A-Za-z0-9_-]*$ || $a != *=* || $cmd == *"'"* ]]; then
+      warn "Skipping alias '$a' (use name=command, no single quotes in the command)"; continue
+    fi
+    body+="alias $name='$cmd'"$'\n'      # single quotes: ~ is expanded when the alias runs
+  done
+  if ssh "$@" "$target" 'mkdir -p ~/.bashrc.d && cat > ~/.bashrc.d/ec2-lab.sh' <<<"$body"; then
+    log "Aliases on docker-host (next login): $(printf '%s ' "${DOCKER_ALIASES[@]%%=*}")"
+  else
+    warn "Could not write the aliases. Retry: ./ec2-lab.sh sync"
+  fi
 }
 
 # Create a runner in GitLab via the API and register the instance with its token.

@@ -782,3 +782,58 @@ kubectl -n logging logs minishop-ls-0 | grep -v codecs.json | grep -E "WARN|ERRO
 kill 141762      # my own leftover port-forward (svc/minishop-es-http 19200) from the diagnosis
 ./ec2-lab.sh sync
 ```
+
+## 2026-12-24 — `lab` alias on the dev server (via ec2-lab.sh sync)
+
+```bash
+# lab.conf: DOCKER_ALIASES=( 'lab=~/minishop/k8s/kind/kind.sh' )
+# sync (and Create of a new docker-host) writes them to ~/.bashrc.d/ec2-lab.sh on the server;
+# Amazon Linux's ~/.bashrc loads every file in ~/.bashrc.d at login
+cd ~/ai-devops/infra/ec2
+./ec2-lab.sh sync                                   # copies minishop + writes the aliases
+ssh ec2-user@docker.konka.tech 'cat ~/.bashrc.d/ec2-lab.sh'   # check
+# on the server (new login):  lab   |  lab status  |  lab deploy  |  lab --help
+```
+
+## 2026-12-24 — kind.sh menu stays open (like ec2-lab.sh)
+
+```bash
+cd ~/ai-devops/infra/ec2 && ./ec2-lab.sh sync      # push the new kind.sh to the dev server
+# on the server:
+lab                 # menu; after each action it comes back, q (or Ctrl+D) quits
+lab status          # with an argument: runs once and exits, as before
+```
+
+## 2026-12-24 — `obs` alias (observability menu)
+
+```bash
+# lab.conf DOCKER_ALIASES += 'obs=~/minishop/k8s/observability/obs.sh'
+./ec2-lab.sh sync        # rewrites ~/.bashrc.d/ec2-lab.sh on the server
+# on the server: obs  (menu, stays open until q)  |  obs status  |  obs password
+```
+
+## 2026-12-24 — restore deleted kops dev tfstate (S3 versioning)
+
+```bash
+# kops/dev/terraform.tfstate got a delete marker at 12:37 UTC -> terraform saw no outputs
+B=kops-tfstate-650694420361-ap-south-1; K=kops/dev/terraform.tfstate
+# find the delete marker that is "latest" (it hides the real file)
+M=$(aws s3api list-object-versions --bucket $B --prefix $K --profile polukonda \
+  --query "DeleteMarkers[?Key=='$K' && IsLatest].VersionId|[0]" --output text)
+# deleting the MARKER (by version id) makes the previous version current again
+aws s3api delete-object --bucket $B --key $K --version-id "$M" --profile polukonda
+# check: plan should say "No changes" (state matches the real VPC)
+cd ~/ai-devops/terraform-aws/kops/live && terraform output vpc_id
+terraform plan -var-file=../env/dev/terraform.tfvars
+```
+
+## 2026-12-26: verify direct access + logs on the new server
+```bash
+./ec2-lab.sh status                                   # docker-host running (t3a.xlarge spot), DNS docker.konka.tech ok
+docker port minishop-control-plane                    # (on server) kind ports: 8080, 3000->30300 Grafana, 5601->30561 Kibana, 16686 Jaeger
+curl -s http://docker.konka.tech:3000/api/health      # Grafana reachable directly -> 200
+curl -sk https://docker.konka.tech:5601/api/status    # Kibana reachable directly (self-signed TLS) -> 200
+# (on server, inside the ES pod, password from secret minishop-es-elastic-user)
+curl -sk -u elastic:<password> https://localhost:9200/_cluster/health        # green
+curl -sk -u elastic:<password> https://localhost:9200/logs-minishop-kind/_count   # docs arriving (56k)
+```

@@ -19,9 +19,12 @@ spec:
   networkID: {{ .network.vpcId }}
   networkCIDR: {{ .network.vpcCidr }}
   nonMasqueradeCIDR: 100.64.0.0/10
+{{- if eq .dns.type "public" }}
+  dnsZone: {{ .dns.zone }}
+{{- end }}
   topology:
     dns:
-      type: None
+      type: {{ if eq .dns.type "public" }}Public{{ else }}None{{ end }}
   subnets:
 {{- if eq .topology "public" }}
   {{- range .network.web }}
@@ -55,11 +58,17 @@ spec:
 
   # ---- API access ----
   api:
+{{- if eq .api.mode "dns" }}
+    dns: {}                 # api.<clusterName> -> control-plane public IP, no load balancer
+{{- else }}
     loadBalancer:
       class: Network
       type: Public
+{{- end }}
   kubernetesApiAccess:
-  - {{ .myIp }}
+{{- if not (has "0.0.0.0/0" .apiAccessExtra) }}
+  - {{ .myIp }}             # your current IP (skipped when 0.0.0.0/0 already allows everyone)
+{{- end }}
 {{- range .apiAccessExtra }}
   - {{ . }}
 {{- end }}
@@ -92,6 +101,8 @@ spec:
     - name: {{ trunc -1 . }}
       instanceGroup: control-plane-{{ . }}
       encryptedVolume: true
+      volumeType: gp3
+      volumeSize: {{ if eq $cluster "main" }}{{ $.etcd.mainVolumeSize }}{{ else }}{{ $.etcd.eventsVolumeSize }}{{ end }}
   {{- end }}
 {{- end }}
 
@@ -111,10 +122,9 @@ spec:
   maxSize: 1
   subnets:
   - {{ $nodeTier }}-{{ . }}
-  rootVolume:
-    size: {{ $.controlPlane.rootVolumeSize }}
-    type: gp3
-    encryption: true
+  rootVolumeSize: {{ $.controlPlane.rootVolumeSize }}   # GB (v1alpha2 field names; a nested rootVolume: block is ignored)
+  rootVolumeType: gp3
+  rootVolumeEncryption: true
   instanceMetadata:
     httpTokens: required
     httpPutResponseHopLimit: 1
@@ -140,10 +150,9 @@ spec:
 {{- range $subnets }}
   - {{ $nodeTier }}-{{ .zone }}
 {{- end }}
-  rootVolume:
-    size: {{ .nodes.rootVolumeSize }}
-    type: gp3
-    encryption: true
+  rootVolumeSize: {{ .nodes.rootVolumeSize }}   # GB (v1alpha2 field names; a nested rootVolume: block is ignored)
+  rootVolumeType: gp3
+  rootVolumeEncryption: true
   instanceMetadata:
     httpTokens: required
     httpPutResponseHopLimit: 1

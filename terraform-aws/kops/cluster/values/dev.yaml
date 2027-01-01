@@ -2,7 +2,7 @@
 # Network values (VPC ID, subnet IDs/AZs/CIDRs) and your public IP are NOT here:
 # kops.sh reads them from `terraform output` + AWS at render time (.build/dev/network.yaml).
 
-clusterName: dev.k8s.local          # .k8s.local + dns None -> no Route53 needed
+clusterName: kops-cluster.konka.tech   # with dns.type none, the name must end in .k8s.local
 region: ap-south-1
 awsProfile: polukonda
 stateStore: s3://kops-state-650694420361-ap-south-1
@@ -15,16 +15,35 @@ image: 099720109477/ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-amd64-server-20
 #            (needs nat_gateway_mode = "single" or "per_az" in Terraform first)
 topology: public
 
-# Extra CIDRs allowed to reach the API (your current IP is always added automatically)
-apiAccessExtra: []
+# public -> Route53 records (api.<clusterName>) in dns.zone; clusterName must be a subdomain of it
+# none   -> no DNS at all; clusterName must end in .k8s.local and api.mode must be loadBalancer
+dns:
+  type: public
+  zone: konka.tech
+
+# dns          -> no API load balancer; api.<clusterName> points at the control-plane IP
+#                 (single control plane only; needs dns.type public)
+# loadBalancer -> Network Load Balancer in front of the API (needs NLB enabled on the account)
+api:
+  mode: dns
+
+# Extra CIDRs allowed to reach the API (your current IP is always added automatically).
+# 0.0.0.0/0 = any IP (dev only); login still needs the admin cert from the kubeconfig.
+apiAccessExtra: ["0.0.0.0/0"]
 
 controlPlane:
   machineType: t3.medium
   zones: [ap-south-1a]              # 1 = dev; prod uses 3 (one per AZ, etcd quorum)
-  rootVolumeSize: 40
+  rootVolumeSize: 30
 
 nodes:
   machineType: t3.medium
   minSize: 2
   maxSize: 2
-  rootVolumeSize: 30
+  rootVolumeSize: 20
+
+# etcd data disks (gp3, encrypted), one per control-plane zone. Default is 20 GB each.
+# Only used when the cluster is CREATED: kops never resizes them later.
+etcd:
+  mainVolumeSize: 10                # main = all Kubernetes objects
+  eventsVolumeSize: 8               # events = short-lived events (1h TTL)

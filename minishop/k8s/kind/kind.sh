@@ -4,7 +4,7 @@
 #
 #   dev                              # ssh to the dev server
 #   cd ~/minishop/k8s/kind
-#   ./kind.sh                        # menu
+#   ./kind.sh                        # menu (stays open after each action, q = quit)
 #   ./kind.sh <action>
 #
 # Cluster:
@@ -224,30 +224,49 @@ do_undeploy() {
 }
 
 #----------------------------------- main -------------------------------------#
-ACTION="${1:-}"
-if [[ -z "$ACTION" ]]; then
-  echo "kind cluster '$CLUSTER'"
-  echo "  cluster:  1) install   2) create   3) status   4) delete"
-  echo "  minishop: 5) load      6) deploy (plain YAML)   7) kdeploy (kustomize)   8) hdeploy (helm)"
-  echo "            9) apps     10) undeploy     q) quit"
-  read -rp "Choose: " c
-  case "$c" in
-    1) ACTION=install ;; 2) ACTION=create ;; 3) ACTION=status ;; 4) ACTION=delete ;;
-    5) ACTION=load ;; 6) ACTION=deploy ;; 7) ACTION=kdeploy ;; 8) ACTION=hdeploy ;; 9) ACTION=apps ;; 10) ACTION=undeploy ;; *) exit 0 ;;
+run_action() {
+  case "$1" in
+    install) do_install ;;
+    create)  do_create ;;
+    status)  do_status ;;
+    delete)  do_delete ;;
+    load)    do_load ;;
+    deploy)  do_deploy plain ;;
+    kdeploy) do_deploy kustomize ;;
+    hdeploy) do_deploy helm ;;
+    apps)    do_apps ;;
+    undeploy) do_undeploy ;;
+    -h | --help) awk 'NR > 2 && /^#---/ {exit} NR > 2 {sub(/^# ?/, ""); print}' "$0" ;;
+    *) die "unknown action '$1' (install | create | status | delete | load | deploy | kdeploy | hdeploy | apps | undeploy)" ;;
   esac
-fi
+}
 
-case "$ACTION" in
-  install) do_install ;;
-  create)  do_create ;;
-  status)  do_status ;;
-  delete)  do_delete ;;
-  load)    do_load ;;
-  deploy)  do_deploy plain ;;
-  kdeploy) do_deploy kustomize ;;
-  hdeploy) do_deploy helm ;;
-  apps)    do_apps ;;
-  undeploy) do_undeploy ;;
-  -h | --help) awk 'NR > 2 && /^#---/ {exit} NR > 2 {sub(/^# ?/, ""); print}' "$0" ;;
-  *) die "unknown action '$ACTION' (install | create | status | delete | load | deploy | kdeploy | hdeploy | apps | undeploy)" ;;
-esac
+# Menu: stays open after each action (like ec2-lab.sh) until you choose q.
+# Each action runs in a subshell ( ... ): a failure (die = exit 1) ends only that action,
+# prints its error, and brings you back to the menu instead of closing the script.
+menu() {
+  local c action
+  while true; do
+    echo
+    echo "kind cluster '$CLUSTER' | context $CONTEXT | namespace $NS"
+    echo "  cluster:  1) install   2) create   3) status   4) delete"
+    echo "  minishop: 5) load      6) deploy (plain YAML)   7) kdeploy (kustomize)   8) hdeploy (helm)"
+    echo "            9) apps     10) undeploy     q) quit"
+    read -rp "Choose: " c || { echo; exit 0; }        # Ctrl+D = quit
+    case "$c" in
+      1) action=install ;; 2) action=create ;; 3) action=status ;; 4) action=delete ;;
+      5) action=load ;; 6) action=deploy ;; 7) action=kdeploy ;; 8) action=hdeploy ;;
+      9) action=apps ;; 10) action=undeploy ;;
+      q | Q | quit | exit) exit 0 ;;
+      "") continue ;;
+      *) echo "❌ unknown choice '$c'"; continue ;;
+    esac
+    ( run_action "$action" ) || echo "⚠️  '$action' stopped with an error (see above). Back to the menu."
+  done
+}
+
+if [[ -z "${1:-}" ]]; then
+  menu                    # ./kind.sh  (or: lab)
+else
+  run_action "$1"         # ./kind.sh <action>: run once and exit, as before (good for scripts)
+fi

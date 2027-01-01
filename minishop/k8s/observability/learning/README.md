@@ -1,6 +1,8 @@
 # Learning observability with MiniShop
 
 A study guide: what to learn, in which order, and how to practise each part on MiniShop.
+**New to observability?** Read the from-zero concept guide first: `notes/observability/README.md` (16 short
+chapters, every term explained, one per day). This page is the hands-on part.
 Each module has **concepts**, **where it lives in our setup**, **commands to look inside**, and
 **exercises**. Tick the boxes as you go.
 
